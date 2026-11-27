@@ -1,2 +1,2 @@
 # PEE30_Group_B4
-Slimme fiets :)
+Code repository voor de slimme fiets
