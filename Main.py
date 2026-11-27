@@ -3,6 +3,11 @@ import time
 import bme280_float as bme280
 from max30102 import MAX30102, MAX30105_PULSE_AMP_MEDIUM
 
+''' 
+mpremote connect auto cp Main.py :main.py 
+mpremote connect auto reset
+'''
+
 # --- Instellingen ---
 PRINT_INTERVAL_MS = 200
 I2C_FREQ = 100000
