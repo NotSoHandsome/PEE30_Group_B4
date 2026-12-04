@@ -1,11 +1,14 @@
 ''' 
 mpremote connect auto cp Main.py :main.py 
+mpremote connect auto cp heart_rate.py :heart_rate.py
 mpremote connect auto reset
 '''
+
 from machine import Pin, I2C
 import time
 import bme280_float as bme280
 from max30102 import MAX30102, MAX30105_PULSE_AMP_MEDIUM
+from heart_rate import checkForBeat
 
 # --- Instellingen ---
 PRINT_INTERVAL_MS = 200
@@ -14,11 +17,12 @@ I2C_FREQ = 100000
 # --- I2C ---
 i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=I2C_FREQ)
 
-# --- Sensoren ---
+# --- BME280 ---
 bme = bme280.BME280(mode=bme280.BME280_OSAMPLE_1, i2c=i2c, address=0x76)
 
-i2c.writeto(0x23, b'\x01')  # BH1750 power on
-i2c.writeto(0x23, b'\x10')  # continuous high res
+# --- BH1750 ---
+i2c.writeto(0x23, b'\x01')
+i2c.writeto(0x23, b'\x10')
 
 def lees_lux():
     data = i2c.readfrom(0x23, 2)
@@ -27,49 +31,16 @@ def lees_lux():
 # --- MAX30102 ---
 sensor = MAX30102(i2c=i2c)
 sensor.setup_sensor()
-sensor.set_sample_rate(100)          # lager is stabieler voor hartslag
+sensor.set_sample_rate(100)
 sensor.set_fifo_average(4)
 sensor.set_active_leds_amplitude(MAX30105_PULSE_AMP_MEDIUM)
 
 # --- Hartslag ---
-ir_buffer = []
 last_beat = 0
 bpm = 0
+rates = [0] * 4
+rate_spot = 0
 finger_detected = False
-
-def update_heart_rate(ir):
-    global ir_buffer, last_beat, bpm, finger_detected
-
-    if ir < 50000:
-        finger_detected = False
-        bpm = 0
-        ir_buffer = []
-        return
-
-    finger_detected = True
-    ir_buffer.append(ir)
-
-    # Houd alleen laatste 100 samples
-    if len(ir_buffer) > 100:
-        ir_buffer.pop(0)
-
-    if len(ir_buffer) < 50:
-        return
-
-    # Eenvoudige piekdetectie
-    current = ir_buffer[-5]
-    if current == max(ir_buffer[-15:]):
-        now = time.ticks_ms()
-        if last_beat > 0:
-            interval = time.ticks_diff(now, last_beat)
-            if 400 < interval < 1500:          # tussen 40 en 150 BPM
-                new_bpm = 60000 / interval
-                # Smooth
-                if bpm == 0:
-                    bpm = new_bpm
-                else:
-                    bpm = bpm * 0.7 + new_bpm * 0.3
-        last_beat = now
 
 # --- Reed & Switch ---
 reed = Pin(4, Pin.IN, Pin.PULL_UP)
@@ -81,14 +52,28 @@ last_print = time.ticks_ms()
 red = ir = 0
 
 while True:
-    # MAX30102 uitlezen
     sensor.check()
     while sensor.available():
         red = sensor.pop_red_from_storage()
         ir = sensor.pop_ir_from_storage()
-        update_heart_rate(ir)
 
-    # Printen
+        if ir > 50000:
+            finger_detected = True
+            if checkForBeat(ir):
+                now = time.ticks_ms()
+                if last_beat > 0:
+                    delta = time.ticks_diff(now, last_beat)
+                    if delta > 0:
+                        beats_per_minute = 60000 / delta
+                        if 20 < beats_per_minute < 255:
+                            rates[rate_spot] = int(beats_per_minute)
+                            rate_spot = (rate_spot + 1) % 4
+                            bpm = sum(rates) // 4
+                last_beat = now
+        else:
+            finger_detected = False
+            bpm = 0
+
     if time.ticks_diff(time.ticks_ms(), last_print) >= PRINT_INTERVAL_MS:
         last_print = time.ticks_ms()
 
