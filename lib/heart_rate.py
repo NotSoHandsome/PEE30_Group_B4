@@ -1,5 +1,5 @@
 # heart_rate.py
-# MicroPython port of SparkFun / Maxim PBA Heart Rate algorithm
+# Hartslag + eenvoudige SpO2 voor MAX30102 (MicroPython)
 
 IR_AC_Max = 20
 IR_AC_Min = -20
@@ -7,9 +7,6 @@ IR_AC_Signal_Current = 0
 IR_AC_Signal_Previous = 0
 IR_AC_Signal_min = 0
 IR_AC_Signal_max = 0
-IR_Average_Estimated = 0
-positiveEdge = 0
-negativeEdge = 0
 ir_avg_reg = 0
 
 cbuf = [0] * 32
@@ -36,7 +33,6 @@ def lowPassFIRFilter(din):
 def checkForBeat(sample):
     global IR_AC_Signal_Current, IR_AC_Signal_Previous
     global IR_AC_Max, IR_AC_Min, IR_AC_Signal_min, IR_AC_Signal_max
-    global positiveEdge, negativeEdge
 
     beatDetected = False
     IR_AC_Signal_Previous = IR_AC_Signal_Current
@@ -44,25 +40,42 @@ def checkForBeat(sample):
     avg = averageDCEstimator(sample)
     IR_AC_Signal_Current = lowPassFIRFilter(sample - avg)
 
-    # Rising edge (zero crossing)
     if IR_AC_Signal_Previous < 0 and IR_AC_Signal_Current >= 0:
         IR_AC_Max = IR_AC_Signal_max
         IR_AC_Min = IR_AC_Signal_min
-        positiveEdge = 1
-        negativeEdge = 0
         IR_AC_Signal_max = 0
-        if (IR_AC_Max - IR_AC_Min) > 20 and (IR_AC_Max - IR_AC_Min) < 1000:
+        if (IR_AC_Max - IR_AC_Min) > 25 and (IR_AC_Max - IR_AC_Min) < 1000:
             beatDetected = True
 
-    # Falling edge
     if IR_AC_Signal_Previous > 0 and IR_AC_Signal_Current <= 0:
-        positiveEdge = 0
-        negativeEdge = 1
         IR_AC_Signal_min = 0
 
-    if positiveEdge and IR_AC_Signal_Current > IR_AC_Signal_Previous:
-        IR_AC_Signal_max = IR_AC_Signal_Current
-    if negativeEdge and IR_AC_Signal_Current < IR_AC_Signal_Previous:
-        IR_AC_Signal_min = IR_AC_Signal_Current
+    if IR_AC_Signal_Current > IR_AC_Signal_Previous:
+        IR_AC_Signal_max = max(IR_AC_Signal_max, IR_AC_Signal_Current)
+    if IR_AC_Signal_Current < IR_AC_Signal_Previous:
+        IR_AC_Signal_min = min(IR_AC_Signal_min, IR_AC_Signal_Current)
 
     return beatDetected
+
+# ---------- Eenvoudige SpO2 berekening ----------
+def bereken_spo2(red_ac, ir_ac, red_dc, ir_dc):
+    """
+    Eenvoudige ratio-of-ratios SpO2 berekening.
+    Geeft een redelijke schatting (niet medisch nauwkeurig).
+    """
+    if ir_dc == 0 or red_dc == 0:
+        return 0
+
+    # R-waarde
+    r = (red_ac / red_dc) / (ir_ac / ir_dc)
+
+    # Empirische formule (veel gebruikt bij MAX30102)
+    spo2 = 110.0 - 25.0 * r
+
+    # Begrenzen
+    if spo2 > 100:
+        spo2 = 100
+    if spo2 < 80:
+        spo2 = 80
+
+    return spo2
