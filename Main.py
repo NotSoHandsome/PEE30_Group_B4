@@ -81,15 +81,15 @@ def pas_instellingen_toe():
         f.reset()
 
 # --- Seriële commando's voor de servicemonteur ---
-HULP = """Commando's:
+HELP = """Commando's:
   lijst                  toon alle instellingen
   zet NAAM WAARDE        wijzig een instelling (nog niet opgeslagen)
   opslaan                bewaar de instellingen permanent
   herstel NAAM|alles     terug naar standaardwaarde
   kal_start              start wielkalibratie (nulpunt pulsenteller)
   kal_stop AFSTAND_M     bereken omtrek uit gereden afstand
-  stil / start           meetwaarden uit/aan zetten tijdens het instellen
-  hulp                   dit overzicht"""
+  stop / start           meetwaarden uit/aan zetten tijdens het instellen
+  help                   dit overzicht"""
 
 try:
     poll = select.poll()
@@ -130,8 +130,8 @@ def verwerk(regel):
         return
     cmd = delen[0].lower()
     try:
-        if cmd == "hulp":
-            print(HULP)
+        if cmd == "help":
+            print(HELP)
         elif cmd == "lijst":
             print(cfg.lijst())
         elif cmd == "zet" and len(delen) == 3:
@@ -164,19 +164,19 @@ def verwerk(regel):
             omtrek = cfg.zet("WIELOMTREK_M", afstand / pulsen)
             kal_begin = None
             print("OK: %d pulsen, WIELOMTREK_M = %.3f (met 'opslaan' permanent maken)" % (pulsen, omtrek))
-        elif cmd == "stil":
+        elif cmd == "stop":
             meten_aan = False
             print("Meetwaarden gepauzeerd ('start' om te hervatten)")
         elif cmd == "start":
             meten_aan = True
             print("Meetwaarden hervat")
         else:
-            print("Onbekend commando, typ 'hulp'")
+            print("Onbekend commando, typ 'help'")
     except ValueError as e:
         print("FOUT:", e)
 
 # --- Hoofdlus ---
-print("Start meten... (typ 'hulp' voor kalibratiecommando's)")
+print("Start meten... (typ 'help' voor kalibratiecommando's)")
 last_print = time.ticks_ms()
 red = ir = 0
 
