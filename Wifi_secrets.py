@@ -1,7 +1,0 @@
-
-WIFI_SSID = "YOUR_WIFI"
-WIFI_PASSWORD = "YOUR_PASSWORD"
-
-TB_SERVER = "eu.thingsboard.cloud"
-TB_PORT = 1883
-TB_TOKEN = "MNxNg05M7wfM6B9aYbLc"
