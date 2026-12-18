@@ -28,11 +28,6 @@ class Hysterese:
         self.boven = boven
         self.actief = start
 
-    def stel_in(self, onder, boven):
-        """Drempels aanpassen; de huidige toestand blijft behouden."""
-        self.onder = onder
-        self.boven = boven
-
     def update(self, x):
         if x < self.onder:
             self.actief = True
@@ -50,9 +45,6 @@ class Debounce:
         self.stabiel = pin.value()
         self.kandidaat = self.stabiel
         self.sinds = time.ticks_ms()
-
-    def stel_in(self, hold_ms):
-        self.hold = hold_ms
 
     def lees(self):
         nu = time.ticks_ms()
@@ -76,11 +68,6 @@ class PulsMeter:
         self.periode = 0       # ms tussen de twee laatste pulsen
         self.teller = 0        # totaal aantal geldige pulsen
         pin.irq(trigger=Pin.IRQ_FALLING, handler=self._irq)
-
-    def stel_in(self, min_ms, timeout_ms):
-        """Parameters aanpassen zonder de teller of de IRQ aan te raken."""
-        self.min_ms = min_ms
-        self.timeout = timeout_ms
 
     def _irq(self, pin):
         nu = time.ticks_ms()
