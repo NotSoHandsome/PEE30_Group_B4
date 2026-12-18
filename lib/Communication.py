@@ -1,6 +1,6 @@
-import ble
+import lib.ble as ble
 import cloud
-import buffer
+import lib.buffer as buffer
 
 def send_data(data):
 
