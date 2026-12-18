@@ -10,6 +10,10 @@ mpremote connect auto cp Main.py :main.py
 mpremote connect auto reset
 '''
 
+'''
+mpremote connect auto ls
+'''
+
 from machine import Pin, I2C
 import time
 import bme280_float as bme280
