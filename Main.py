@@ -24,8 +24,9 @@ from filters import Gemiddelde, Hysterese, Debounce, PulsMeter
 # --- Instellingen ---
 SLOW_INTERVAL_MS = 250      # BME280, BH1750, snelheid, cadans en rem
 HR_PRINT_MS = 100           # hartslag-diagnose in Teleplot
-DEBUG_HARTSLAG = True       # prints voor het afstellen van de hartslag
-DEBUG_OVERIG = False        # prints van de overige sensoren
+DEBUG_HARTSLAG = False      # uitgebreide hartslag-diagnose (ir, ac_amp, fs, slag_ms); zet op True om af te stellen
+DEBUG_OVERIG = True         # prints van de overige sensoren (en bpm en vinger)
+DEBUG_IR_100HZ = False      # print ir en het gefilterde signaal bij elke sample (100 Hz, alleen tijdelijk gebruiken)
 I2C_FREQ = 100000
 
 # --- Instellingen hartslag ---
@@ -37,6 +38,10 @@ FINGER_UIT = 30000          # ir onder deze waarde = vinger eraf (hysterese)
 SETTLE_S = 3                # eerste seconden na het erop leggen negeren
 MIN_INTERVAL_MS = 300       # kortste tijd tussen twee slagen (200 bpm)
 MAX_INTERVAL_MS = 1500      # langste tijd tussen twee slagen (40 bpm)
+HR_MIN_SLAGEN = 4           # zoveel goede intervallen nodig voor een bpm
+HR_VENSTER = 16             # gemiddelde over de laatste 16 intervallen (ca. 10 s)
+HR_MAX_AFWIJKING = 0.30     # interval mag maximaal 30 % van de mediaan afwijken
+HR_DEMPING = 0.3            # 1 = geen demping, lager = rustiger maar trager (0,3 lijkt op een horloge)
 
 # --- Instellingen filters en kalibratie (pas deze aan) ---
 WIELOMTREK_M = 2.1          # omtrek van het wiel in meter (meten!)
@@ -74,7 +79,9 @@ sensor.set_sample_rate(SAMPLE_RATE)
 sensor.set_fifo_average(SAMPLE_AVG)
 sensor.set_active_leds_amplitude(MAX30105_PULSE_AMP_MEDIUM)
 hart = hr.Hartslag(fs=FS, finger_aan=FINGER_AAN, finger_uit=FINGER_UIT, settle_s=SETTLE_S,
-                   min_interval_ms=MIN_INTERVAL_MS, max_interval_ms=MAX_INTERVAL_MS)
+                   min_interval_ms=MIN_INTERVAL_MS, max_interval_ms=MAX_INTERVAL_MS,
+                   min_slagen=HR_MIN_SLAGEN, venster=HR_VENSTER, max_afwijking=HR_MAX_AFWIJKING,
+                   demping=HR_DEMPING)
 
 # --- Reed & Switch ---
 reed = Pin(4, Pin.IN, Pin.PULL_UP)
@@ -101,6 +108,7 @@ fs_t0 = now
 fs_n0 = 0
 fs_gemeten = 0
 ir = 0
+laatste_slag_nr = 0
 
 while True:
     # 1. Hartslag: haal alle nieuwe samples op en verwerk ze in volgorde
@@ -109,6 +117,17 @@ while True:
         sensor.pop_red_from_storage()           # red wordt niet gebruikt, wel legen
         ir = sensor.pop_ir_from_storage()
         hart.update(ir)
+
+        if DEBUG_IR_100HZ:
+            print(f">ir_100hz:{ir}")
+            print(f">ac_signaal:{hr.IR_AC_Signal_Current}")
+            if hart.beat:
+                print(">slag_detectie:1")
+
+        # elk gemeten interval loggen (ook de geweigerde) om te zien wat er misgaat
+        if DEBUG_HARTSLAG and hart.slag_nr != laatste_slag_nr:
+            laatste_slag_nr = hart.slag_nr
+            print(f">slag_ms:{hart.last_ms}")
 
     now = time.ticks_ms()
 
@@ -140,6 +159,8 @@ while True:
         remt = 1 if rem.lees() == 0 else 0
 
         if DEBUG_OVERIG:
+            print(f">bpm:{hart.bpm}")
+            print(f">vinger:{1 if hart.finger else 0}")
             print(f">temp_ruw:{temp_ruw:.1f}")
             print(f">temp:{temp:.1f}")
             print(f">druk:{druk/100:.1f}")
@@ -162,5 +183,6 @@ while True:
         print(f">bpm:{hart.bpm}")
         print(f">ac_amp:{hr.ac_amp()}")     # moet tussen AMP_MIN en AMP_MAX in heart_rate.py liggen
         print(f">fs:{fs_gemeten:.0f}")      # ongeveer 100; lager = samples verloren
+        print(f">geweigerd:{hart.geweigerd}")  # aantal geweigerde intervallen
 
     time.sleep_ms(5)
