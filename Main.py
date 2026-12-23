@@ -1,6 +1,7 @@
 '''
 mpremote connect auto cp lib/filters.py :lib/filters.py
 mpremote connect auto cp lib/heart_rate.py :lib/heart_rate.py
+mpremote connect auto cp lib/kalibratie.py :lib/kalibratie.py
 mpremote connect auto cp lib/max30102/__init__.py :lib/max30102/__init__.py
 mpremote connect auto cp lib/ble.py :lib/ble.py
 mpremote connect auto cp lib/buffer.py :lib/buffer.py
@@ -20,9 +21,12 @@ import bme280_float as bme280
 from max30102 import MAX30102, MAX30105_PULSE_AMP_MEDIUM
 import heart_rate as hr
 from filters import Gemiddelde, Hysterese, Debounce, PulsMeter
+from kalibratie import Kalibratie, UsbOpdrachten
 
 # --- Instellingen ---
 SLOW_INTERVAL_MS = 250      # BME280, BH1750, snelheid, cadans en rem
+SENSOR_HERSTEL_MS = 5000    # na een I2C-fout zo vaak opnieuw proberen
+LIVE_INTERVAL_MS = 1000     # LIVE-uitvoer voor de servicemonteur
 HR_PRINT_MS = 100           # hartslag-diagnose in Teleplot
 DEBUG_HARTSLAG = False      # uitgebreide hartslag-diagnose (ir, ac_amp, fs, slag_ms); zet op True om af te stellen
 DEBUG_OVERIG = True         # prints van de overige sensoren (en bpm en vinger)
@@ -43,8 +47,10 @@ HR_VENSTER = 16             # gemiddelde over de laatste 16 intervallen (ca. 10 
 HR_MAX_AFWIJKING = 0.30     # interval mag maximaal 30 % van de mediaan afwijken
 HR_DEMPING = 0.3            # 1 = geen demping, lager = rustiger maar trager (0,3 lijkt op een horloge)
 
-# --- Instellingen filters en kalibratie (pas deze aan) ---
-WIELOMTREK_M = 2.1          # omtrek van het wiel in meter (meten!)
+# --- Instellingen filters ---
+# De kalibratiewaardes (wielomtrek, aantal magneten, offsets en lichtschaal) staan niet meer
+# hier maar in het bestand /kalibratie.json (D2). De servicemonteur past ze aan via USB,
+# zie lib/kalibratie.py. De standaardwaardes staan ook daar.
 REED_MIN_MS = 50            # pulsen sneller dan dit zijn stuiteren
 REED_TIMEOUT_MS = 4000      # geen puls binnen deze tijd = stilstand (ca. 1,9 km/u)
 
@@ -52,32 +58,118 @@ REED_TIMEOUT_MS = 4000      # geen puls binnen deze tijd = stilstand (ca. 1,9 km
 CADANS_PIN = 18             # kies een vrije pin (op de PCB aanpassen)
 CADANS_MIN_MS = 150         # sneller dan dit is stuiteren (max 400 rpm)
 CADANS_TIMEOUT_MS = 3000    # geen puls binnen deze tijd = niet trappen
-MAGNETEN_TRAPAS = 1         # aantal magneten op de trapas
 
 DONKER_ONDER = 40           # lux: onder deze waarde wordt het donker
 DONKER_BOVEN = 80           # lux: boven deze waarde is het weer licht
 REM_HOLD_MS = 30            # rem moet zo lang stabiel zijn
 
+# --- Kalibratie (D2) en USB-opdrachten van de servicemonteur ---
+kal = Kalibratie()
+print("Kalibratie:", kal.laad())
+print("KAL " + kal.als_tekst())
+
 # --- I2C ---
 i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=I2C_FREQ)
 
-# --- BME280 ---
-bme = bme280.BME280(mode=bme280.BME280_OSAMPLE_1, i2c=i2c, address=0x76)
+# --- Sensoren met foutafhandeling ---
+# Een sensor die niet antwoordt geeft een ongeldige waarde (None). Het programma blijft
+# draaien en probeert de sensor elke SENSOR_HERSTEL_MS opnieuw te starten (SPEC-1.6).
+bme = None
+bme_fout = 0
+bme_poging = time.ticks_ms()        # tijdstip van de laatste start-poging
+lux_klaar = False
+lux_fout = 0
+lux_poging = time.ticks_ms()
+sensor = None
+max_fout = 0
 
-# --- BH1750 ---
-i2c.writeto(0x23, b'\x01')
-i2c.writeto(0x23, b'\x10')
+
+def start_bme():
+    global bme, bme_fout, bme_poging
+    bme_poging = time.ticks_ms()
+    try:
+        bme = bme280.BME280(mode=bme280.BME280_OSAMPLE_1, i2c=i2c, address=0x76)
+        return True
+    except (OSError, ValueError):
+        bme = None
+        bme_fout += 1
+        return False
+
+
+def lees_bme():
+    """Geeft (temperatuur, druk, vochtigheid) of None bij een fout."""
+    global bme, bme_fout
+    if bme is None:
+        if time.ticks_diff(time.ticks_ms(), bme_poging) < SENSOR_HERSTEL_MS:
+            return None                # pas over een tijdje opnieuw proberen
+        if not start_bme():
+            return None
+    try:
+        return bme.read_compensated_data()
+    except (OSError, ValueError):
+        bme = None                     # opnieuw starten bij de volgende poging
+        bme_fout += 1
+        return None
+
+
+def start_lux():
+    global lux_klaar, lux_fout, lux_poging
+    lux_poging = time.ticks_ms()
+    try:
+        i2c.writeto(0x23, b'\x01')
+        i2c.writeto(0x23, b'\x10')
+        lux_klaar = True
+        return True
+    except OSError:
+        lux_klaar = False
+        lux_fout += 1
+        return False
+
 
 def lees_lux():
-    data = i2c.readfrom(0x23, 2)
-    return ((data[0] << 8) | data[1]) / 1.2
+    """Geeft de lichtsterkte in lux of None bij een fout."""
+    global lux_klaar, lux_fout
+    if not lux_klaar:
+        if time.ticks_diff(time.ticks_ms(), lux_poging) < SENSOR_HERSTEL_MS:
+            return None
+        if not start_lux():
+            return None
+    try:
+        data = i2c.readfrom(0x23, 2)
+        return ((data[0] << 8) | data[1]) / 1.2
+    except OSError:
+        lux_klaar = False
+        lux_fout += 1
+        return None
 
-# --- MAX30102 ---
-sensor = MAX30102(i2c=i2c)
-sensor.setup_sensor()
-sensor.set_sample_rate(SAMPLE_RATE)
-sensor.set_fifo_average(SAMPLE_AVG)
-sensor.set_active_leds_amplitude(MAX30105_PULSE_AMP_MEDIUM)
+
+def start_max():
+    global sensor, max_fout
+    try:
+        s = MAX30102(i2c=i2c)
+        s.setup_sensor()
+        s.set_sample_rate(SAMPLE_RATE)
+        s.set_fifo_average(SAMPLE_AVG)
+        s.set_active_leds_amplitude(MAX30105_PULSE_AMP_MEDIUM)
+        sensor = s
+        return True
+    except (OSError, ValueError):
+        sensor = None
+        max_fout += 1
+        return False
+
+
+start_bme()
+start_lux()
+start_max()
+if bme is None:
+    print("FOUT BME280 niet gevonden, ga door zonder")
+if not lux_klaar:
+    print("FOUT BH1750 niet gevonden, ga door zonder")
+if sensor is None:
+    print("FOUT MAX30102 niet gevonden, ga door zonder")
+
+spo2 = hr.Spo2(fs=FS)       # SpO2-schatting (rood en infrarood), zie heart_rate.py
 hart = hr.Hartslag(fs=FS, finger_aan=FINGER_AAN, finger_uit=FINGER_UIT, settle_s=SETTLE_S,
                    min_interval_ms=MIN_INTERVAL_MS, max_interval_ms=MAX_INTERVAL_MS,
                    min_slagen=HR_MIN_SLAGEN, venster=HR_VENSTER, max_afwijking=HR_MAX_AFWIJKING,
@@ -85,7 +177,7 @@ hart = hr.Hartslag(fs=FS, finger_aan=FINGER_AAN, finger_uit=FINGER_UIT, settle_s
 
 # --- Reed & Switch ---
 reed = Pin(4, Pin.IN, Pin.PULL_UP)
-micro = Pin(5, Pin.IN, Pin.PULL_UP)
+micro = Pin(5, Pin.IN, Pin.PULL_UP)         # remschakelaar (digitaal: remmen ja of nee)
 trapas = Pin(CADANS_PIN, Pin.IN, Pin.PULL_UP)
 
 # --- Filters ---
@@ -99,35 +191,77 @@ trap = PulsMeter(trapas, CADANS_MIN_MS, CADANS_TIMEOUT_MS)
 cadans_filter = Gemiddelde(4)
 rem = Debounce(micro, REM_HOLD_MS)
 
+# --- Waardes voor de uitvoer (None = ongeldig of nog niet gemeten) ---
+temp_ruw = vocht_ruw = lux_ruw = druk = None
+temp = vocht = lux = None
+donker = False
+snelheid = 0.0
+cadans = 0.0
+remt = 0
+
+
+def fm(x, fmt):
+    return "-" if x is None else (fmt % x)
+
+
+def meet_tekst():
+    """Eenmalige uitvoer voor de servicemonteur (opdracht MEET en LIVE)."""
+    return ("RUW temp_ruw=%s temp=%s vocht_ruw=%s vocht=%s lux_ruw=%s lux=%s "
+            "wielpuls_ms=%d trappuls_ms=%d snelheid=%.1f cadans=%.0f rem=%d") % (
+        fm(temp_ruw, "%.2f"), fm(temp, "%.2f"), fm(vocht_ruw, "%.1f"), fm(vocht, "%.1f"),
+        fm(lux_ruw, "%.0f"), fm(lux, "%.0f"),
+        wiel.periode, trap.periode, snelheid, cadans, remt)
+
+
+usb = UsbOpdrachten(kal, meet_tekst)
+
 # --- Hoofdlus ---
-print("Start meten...")
+print("Start meten... (typ HELP voor de opdrachten van de servicemonteur)")
 now = time.ticks_ms()
 last_slow = now
 last_hr_print = now
+last_live = now
+last_herstel = now
 fs_t0 = now
 fs_n0 = 0
 fs_gemeten = 0
 ir = 0
+red = 0
 laatste_slag_nr = 0
 
 while True:
+    # 0. Opdrachten van de servicemonteur
+    for regel in usb.lees():
+        usb.verwerk(regel)
+
     # 1. Hartslag: haal alle nieuwe samples op en verwerk ze in volgorde
-    sensor.check()
-    while sensor.available():
-        sensor.pop_red_from_storage()           # red wordt niet gebruikt, wel legen
-        ir = sensor.pop_ir_from_storage()
-        hart.update(ir)
+    if sensor is not None:
+        try:
+            sensor.check()
+            while sensor.available():
+                red = sensor.pop_red_from_storage()
+                ir = sensor.pop_ir_from_storage()
+                hart.update(ir)
+                # SpO2 loopt mee zodra de vinger er goed op ligt; een nieuwe waarde komt er alleen
+                # bij een stabiele hartslag, en bij een korte uitval blijft de laatste waarde staan
+                spo2.update(red, ir, hart.klaar, hart.bpm > 0)
 
-        if DEBUG_IR_100HZ:
-            print(f">ir_100hz:{ir}")
-            print(f">ac_signaal:{hr.IR_AC_Signal_Current}")
-            if hart.beat:
-                print(">slag_detectie:1")
+                if DEBUG_IR_100HZ:
+                    print(f">ir_100hz:{ir}")
+                    print(f">ac_signaal:{hr.IR_AC_Signal_Current}")
+                    if hart.beat:
+                        print(">slag_detectie:1")
 
-        # elk gemeten interval loggen (ook de geweigerde) om te zien wat er misgaat
-        if DEBUG_HARTSLAG and hart.slag_nr != laatste_slag_nr:
-            laatste_slag_nr = hart.slag_nr
-            print(f">slag_ms:{hart.last_ms}")
+                # elk gemeten interval loggen (ook de geweigerde) om te zien wat er misgaat
+                if DEBUG_HARTSLAG and hart.slag_nr != laatste_slag_nr:
+                    laatste_slag_nr = hart.slag_nr
+                    print(f">slag_ms:{hart.last_ms}")
+        except OSError:
+            # de MAX30102 antwoordt niet meer: hartslag en SpO2 zijn ongeldig
+            sensor = None
+            max_fout += 1
+            hart.herstart()
+            spo2.update(0, 0, False)
 
     now = time.ticks_ms()
 
@@ -137,43 +271,66 @@ while True:
         fs_t0 = now
         fs_n0 = hart.n
 
+    # 2b. Sensoren die niet antwoordden af en toe opnieuw proberen
+    if time.ticks_diff(now, last_herstel) >= SENSOR_HERSTEL_MS:
+        last_herstel = now
+        if sensor is None:
+            start_max()
+
     # 3. Overige sensoren, niet elke ronde
     if time.ticks_diff(now, last_slow) >= SLOW_INTERVAL_MS:
         last_slow = now
 
-        temp_ruw, druk, vocht_ruw = bme.read_compensated_data()
-        lux_ruw = lees_lux()
+        bme_data = lees_bme()
+        if bme_data is not None:
+            temp_ruw, druk, vocht_ruw = bme_data
+            # filter eerst, dan de kalibratie (offset) erbij
+            temp = temp_filter.update(temp_ruw) + kal.temp_offset
+            vocht = vocht_filter.update(vocht_ruw) + kal.vocht_offset
+            vocht = min(100.0, max(0.0, vocht))
 
-        temp = temp_filter.update(temp_ruw)
-        vocht = vocht_filter.update(vocht_ruw)
-        lux = lux_filter.update(lux_ruw)
-        donker = donker_filter.update(lux)
+        lux_waarde = lees_lux()
+        if lux_waarde is not None:
+            lux_ruw = lux_waarde
+            lux = lux_filter.update(lux_ruw) * kal.lichtschaal
+            donker = donker_filter.update(lux)
 
         # Snelheid uit de reed: omwentelingen per minuut -> km/u
-        snelheid = snelheid_filter.update(wiel.per_minuut() * WIELOMTREK_M * 0.06)
+        snelheid = snelheid_filter.update(wiel.per_minuut() * kal.wielomtrek * 0.06)
 
         # Cadans: pulsen per minuut gedeeld door het aantal magneten
-        cadans = cadans_filter.update(trap.per_minuut() / MAGNETEN_TRAPAS)
+        cadans = cadans_filter.update(trap.per_minuut() / kal.magneten)
 
         # Rem: 0 = ingedrukt (pull-up), dus omkeren naar 1 = remmen
         remt = 1 if rem.lees() == 0 else 0
 
         if DEBUG_OVERIG:
             print(f">bpm:{hart.bpm}")
+            print(f">spo2:{spo2.spo2}")
             print(f">vinger:{1 if hart.finger else 0}")
-            print(f">temp_ruw:{temp_ruw:.1f}")
-            print(f">temp:{temp:.1f}")
-            print(f">druk:{druk/100:.1f}")
-            print(f">vocht_ruw:{vocht_ruw:.1f}")
-            print(f">vocht:{vocht:.1f}")
-            print(f">lux_ruw:{lux_ruw:.0f}")
-            print(f">lux:{lux:.0f}")
-            print(f">donker:{1 if donker else 0}")
+            if bme_data is not None:
+                print(f">temp_ruw:{temp_ruw:.1f}")
+                print(f">temp:{temp:.1f}")
+                print(f">druk:{druk/100:.1f}")
+                print(f">vocht_ruw:{vocht_ruw:.1f}")
+                print(f">vocht:{vocht:.1f}")
+            if lux_waarde is not None:
+                print(f">lux_ruw:{lux_ruw:.0f}")
+                print(f">lux:{lux:.0f}")
+                print(f">donker:{1 if donker else 0}")
             print(f">snelheid:{snelheid:.1f}")
             print(f">pulsen:{wiel.teller}")
             print(f">cadans:{cadans:.0f}")
             print(f">pulsen_trap:{trap.teller}")
             print(f">rem:{remt}")
+            print(f">fout_bme:{bme_fout}")
+            print(f">fout_lux:{lux_fout}")
+            print(f">fout_max:{max_fout}")
+
+    # 3b. LIVE-uitvoer voor de servicemonteur
+    if usb.live and time.ticks_diff(now, last_live) >= LIVE_INTERVAL_MS:
+        last_live = now
+        print(meet_tekst())
 
     # 4. Hartslag-diagnose
     if DEBUG_HARTSLAG and time.ticks_diff(now, last_hr_print) >= HR_PRINT_MS:
@@ -184,5 +341,10 @@ while True:
         print(f">ac_amp:{hr.ac_amp()}")     # moet tussen AMP_MIN en AMP_MAX in heart_rate.py liggen
         print(f">fs:{fs_gemeten:.0f}")      # ongeveer 100; lager = samples verloren
         print(f">geweigerd:{hart.geweigerd}")  # aantal geweigerde intervallen
+        print(f">spo2:{spo2.spo2}")
+        print(f">spo2_r:{spo2.r:.2f}")         # R-waarde: 110 - 25 x R = SpO2
+        print(f">pi_ir:{spo2.pi_ir:.2f}")      # AC/DC van IR in %, moet boven 0,12 liggen
+        print(f">pi_rood:{spo2.pi_rood:.2f}")  # AC/DC van rood in %, moet boven 0,04 liggen
+        print(f">spo2_reden:{spo2.reden}")     # 0 goed, 1 geen vinger/inlopen, 2 IR zwak, 3 rood zwak, 4 R onmogelijk, 5 geen hartslag
 
     time.sleep_ms(5)

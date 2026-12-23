@@ -2,6 +2,8 @@
 # Hartslag voor de MAX30102 (MicroPython).
 # Gebaseerd op de beatdetectie van de SparkFun-bibliotheek, bedoeld voor 100 Hz.
 
+from math import sqrt
+
 # --- Instellingen ---
 # Een slag telt alleen mee als het gefilterde signaal piek-tot-piek tussen deze
 # waardes valt. De oude grenzen (25 en 1000) negeerden sterke signalen.
@@ -122,6 +124,7 @@ class Hartslag:
         self.finger = False
         self.bpm = 0
         # voor de diagnose
+        self.klaar = False                # vinger erop en de eerste seconden (settle) voorbij
         self.beat = False                 # True op de sample waar een slag is gedetecteerd
         self.slag_nr = 0                  # telt elk gemeten interval (ook geweigerde)
         self.last_ms = 0                  # het laatst gemeten interval in ms
@@ -131,6 +134,12 @@ class Hartslag:
         self._settle_tot = 0
         self._afw_reeks = 0
         self._verd = []                   # uitslag van de laatste intervallen (0 = goed)
+
+    def herstart(self):
+        """Alles wissen, bijvoorbeeld na een I2C-fout. De vinger wordt opnieuw herkend."""
+        self.finger = False
+        self.klaar = False
+        self._wis()
 
     def _wis(self):
         self.bpm = 0
@@ -220,6 +229,7 @@ class Hartslag:
             self._wis()
             self._settle_tot = self.n + self.settle_s * self.fs
 
+        self.klaar = self.finger and self.n >= self._settle_tot
         if not self.finger:
             return
 
@@ -230,3 +240,132 @@ class Hartslag:
 
         if self._last and (self.n - self._last) * 1000 // self.fs > 3000:
             self._wis()                     # 3 s geen slag: bpm vervalt
+
+
+class Spo2:
+    """SpO2-schatting uit de rode en infrarode samples (ratio of ratios).
+
+    SpO2 = 110 - 25 x R, met R = (AC_rood / DC_rood) / (AC_ir / DC_ir).
+    Dit is dezelfde formule als in het oorspronkelijke project. Het is een schatting
+    en niet gekalibreerd voor medisch gebruik: vergelijk met een echte saturatiemeter.
+
+    De AC-waarde is de effectieve waarde van het signaal nadat de trage trend (vingerdruk,
+    ademhaling) er met twee hoogdoorlaatfilters is afgehaald. Alles wordt met lopende
+    gemiddelden berekend, er is dus geen grote buffer nodig.
+
+    update(red, ir, geldig, stabiel):
+      geldig  = hart.klaar (vinger erop en het opstarten voorbij). Alleen dan lopen de filters.
+      stabiel = hart.bpm > 0. Zonder stabiele hartslag wordt de uitkomst niet vernieuwd.
+    Is een meting even niet betrouwbaar, dan blijft de laatste goede waarde nog houd_s
+    seconden staan. Pas daarna wordt het 0. self.reden zegt waarom er niets nieuws is:
+      0 = goed, 1 = geen vinger of aan het inlopen, 2 = IR te zwak, 3 = rood te zwak,
+      4 = onmogelijke R-waarde, 5 = geen stabiele hartslag."""
+
+    def __init__(self, fs=100, tau_dc=2.0, tau_trend=0.3, tau_ac=3.0,
+                 wacht_s=4, demping=0.2, min_pi_ir=0.0012, min_pi_rood=0.0004, houd_s=10):
+        self.fs = fs
+        self.a_dc = 1.0 / (tau_dc * fs)          # DC-waarde: langzaam gemiddelde
+        self.a_trend = 1.0 / (tau_trend * fs)    # trendfilter (grenst bij ca. 0,5 Hz)
+        self.a_ac = 1.0 / (tau_ac * fs)          # middeling van het vermogen van het wisselsignaal
+        self.wacht = wacht_s * fs                # eerst zoveel samples laten inlopen
+        self.demping = demping                   # 1 = geen demping
+        self.min_pi_ir = min_pi_ir               # AC/DC (effectief) van IR onder deze waarde = te zwak (0,12 %)
+        self.min_pi_rood = min_pi_rood           # idem voor rood, dat van zichzelf zwakker is (0,04 %)
+        self.houd_s = houd_s                     # zolang blijft de laatste waarde staan
+        self.spo2 = 0                            # resultaat in %, 0 = ongeldig
+        self.r = 0.0                             # R-waarde (voor de diagnose)
+        self.pi_ir = 0.0                         # AC/DC van IR in procent (voor de diagnose)
+        self.pi_rood = 0.0                       # AC/DC van rood in procent
+        self.reden = 1
+        self._actief = False
+        self._n = 0
+        self._stabiel = True
+        self._ongeldig_s = 0
+        self._dc_r = self._dc_i = 0.0
+        self._a1_r = self._a1_i = 0.0            # trendfilter 1
+        self._a2_r = self._a2_i = 0.0            # trendfilter 2
+        self._p_r = self._p_i = 0.0
+
+    def _start(self, red, ir):
+        self._actief = True
+        self._n = 0
+        self._ongeldig_s = 0
+        self._dc_r = self._a1_r = float(red)
+        self._dc_i = self._a1_i = float(ir)
+        self._a2_r = self._a2_i = 0.0
+        self._p_r = self._p_i = 0.0
+        self.spo2 = 0
+        self.r = 0.0
+        self.reden = 1
+
+    def update(self, red, ir, geldig, stabiel=True):
+        self._stabiel = stabiel
+        if not geldig:
+            if self._actief:
+                self._actief = False
+                self.spo2 = 0
+                self.r = 0.0
+            self.reden = 1
+            return
+        if not self._actief:
+            self._start(red, ir)
+            return
+
+        self._n += 1
+        at = self.a_trend
+        self._dc_r += self.a_dc * (red - self._dc_r)
+        self._dc_i += self.a_dc * (ir - self._dc_i)
+
+        # twee keer hoogdoorlaat: trage trend eraf
+        self._a1_r += at * (red - self._a1_r)
+        self._a1_i += at * (ir - self._a1_i)
+        h_r = red - self._a1_r
+        h_i = ir - self._a1_i
+        self._a2_r += at * (h_r - self._a2_r)
+        self._a2_i += at * (h_i - self._a2_i)
+        wr = h_r - self._a2_r
+        wi = h_i - self._a2_i
+
+        a = self.a_ac
+        if self._n < 1.0 / a:
+            a = 1.0 / self._n                    # in het begin een gewoon gemiddelde
+        self._p_r += a * (wr * wr - self._p_r)
+        self._p_i += a * (wi * wi - self._p_i)
+
+        # eens per seconde een nieuwe waarde
+        if self._n >= self.wacht and self._n % self.fs == 0:
+            self._bereken()
+        elif self._n < self.wacht:
+            self.reden = 1
+
+    def _nieuw(self):
+        """Geeft (waarde, reden). waarde is None als er niets nieuws is."""
+        if self._dc_r <= 0 or self._dc_i <= 0:
+            return None, 1
+        self.pi_ir = 100.0 * sqrt(self._p_i) / self._dc_i
+        self.pi_rood = 100.0 * sqrt(self._p_r) / self._dc_r
+        if self.pi_ir < 100.0 * self.min_pi_ir:
+            return None, 2
+        if self.pi_rood < 100.0 * self.min_pi_rood:
+            return None, 3
+        r = (self.pi_rood / self.pi_ir)
+        self.r = r
+        waarde = 110.0 - 25.0 * r
+        if waarde < 70 or waarde > 105:
+            return None, 4
+        if not self._stabiel:
+            return None, 5
+        return (100.0 if waarde > 100 else waarde), 0
+
+    def _bereken(self):
+        waarde, reden = self._nieuw()
+        self.reden = reden
+        if waarde is None:
+            self._ongeldig_s += 1
+            if self._ongeldig_s >= self.houd_s:
+                self.spo2 = 0                    # te lang geen goede meting
+            return
+        self._ongeldig_s = 0
+        if self.spo2:
+            waarde = self.spo2 + self.demping * (waarde - self.spo2)
+        self.spo2 = int(waarde + 0.5)
