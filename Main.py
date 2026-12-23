@@ -2,6 +2,7 @@
 mpremote connect auto cp lib/filters.py :lib/filters.py
 mpremote connect auto cp lib/heart_rate.py :lib/heart_rate.py
 mpremote connect auto cp lib/kalibratie.py :lib/kalibratie.py
+mpremote connect auto cp lib/Communication.py :lib/Communication.py
 mpremote connect auto cp lib/max30102/__init__.py :lib/max30102/__init__.py
 mpremote connect auto cp lib/ble.py :lib/ble.py
 mpremote connect auto cp lib/buffer.py :lib/buffer.py
@@ -23,10 +24,26 @@ import heart_rate as hr
 from filters import Gemiddelde, Hysterese, Debounce, PulsMeter
 from kalibratie import Kalibratie, UsbOpdrachten
 
+# Communicatie: BLE, WiFi/ThingsBoard en de offline buffer (lib/Communication.py)
+try:
+    import Communication
+    import cloud
+    import lib.ble as ble
+    import lib.buffer as buffer
+    COMM = True
+except ImportError as e:
+    print("Communicatie niet beschikbaar, alleen meten:", e)
+    COMM = False
+
 # --- Instellingen ---
 SLOW_INTERVAL_MS = 250      # BME280, BH1750, snelheid, cadans en rem
 SENSOR_HERSTEL_MS = 5000    # na een I2C-fout zo vaak opnieuw proberen
 LIVE_INTERVAL_MS = 1000     # LIVE-uitvoer voor de servicemonteur
+VERSTUUR_INTERVAL_MS = 15000  # zo vaak een meting versturen (15 s: een rit van 2 uur past in de buffer van 500)
+COMM_ONDERHOUD_MS = 1000    # zo vaak de verbinding onderhouden en de buffer leegsturen
+FLUSH_PER_RONDE = 1         # zoveel gebufferde metingen per keer alsnog versturen
+BLOKKADE_MS = 320           # blokkeert een actie langer, dan zijn er hartslag-samples verloren (FIFO = 32 samples)
+LANGE_BLOKKADE_MS = 2000    # langer dan dit: de hartslag helemaal opnieuw beginnen
 HR_PRINT_MS = 100           # hartslag-diagnose in Teleplot
 DEBUG_HARTSLAG = False      # uitgebreide hartslag-diagnose (ir, ac_amp, fs, slag_ms); zet op True om af te stellen
 DEBUG_OVERIG = True         # prints van de overige sensoren (en bpm en vinger)
@@ -67,6 +84,38 @@ REM_HOLD_MS = 30            # rem moet zo lang stabiel zijn
 kal = Kalibratie()
 print("Kalibratie:", kal.laad())
 print("KAL " + kal.als_tekst())
+
+
+
+def comm_sync():
+    f = getattr(Communication, "sync_tijd", None)     # bestaat pas in de nieuwe Communication.py
+    if f:
+        f()
+
+
+def comm_flush():
+    f = getattr(Communication, "flush", None)         # bestaat pas in de nieuwe Communication.py
+    if f:
+        f(FLUSH_PER_RONDE)
+
+
+def start_communicatie():
+    """BLE aanzetten en verbinden met ThingsBoard. Dit kan tot 15 s duren, daarom
+    gebeurt het voordat de sensoren starten."""
+    if not COMM:
+        return
+    try:
+        ble.init()
+    except Exception as e:
+        print("BLE starten mislukt:", e)
+    try:
+        if cloud.connect():
+            comm_sync()
+    except Exception as e:
+        print("Verbinden met ThingsBoard mislukt:", e)
+
+
+start_communicatie()
 
 # --- I2C ---
 i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=I2C_FREQ)
@@ -215,6 +264,43 @@ def meet_tekst():
 
 usb = UsbOpdrachten(kal, meet_tekst)
 
+
+def bouw_meting():
+    """De meting die naar ThingsBoard gaat. Korte namen, zodat het bericht binnen de
+    182 tekens blijft die BLE aankan. Ongeldige waardes worden weggelaten."""
+    m = {}
+    if temp is not None:
+        m["temp"] = round(temp, 1)
+    if vocht is not None:
+        m["vocht"] = round(vocht, 1)
+    if lux is not None:
+        m["lux"] = int(lux + 0.5)
+        m["donker"] = 1 if donker else 0
+    m["snelheid"] = round(snelheid, 1)
+    m["cadans"] = int(cadans + 0.5)
+    m["rem"] = remt
+    m["vinger"] = 1 if hart.finger else 0
+    if hart.bpm:
+        m["bpm"] = hart.bpm
+    if spo2.spo2:
+        m["spo2"] = spo2.spo2
+    return m
+
+
+def na_blokkade(t0):
+    """Versturen of verbinden kan blokkeren. De sensor bewaart maar 32 samples (ca. 320 ms).
+    Duurt het langer, dan zijn er samples verloren: de tijd loopt dan door zonder die samples,
+    zodat de slagintervallen kloppen. Bij een zeer lange blokkade begint de hartslag opnieuw."""
+    d = time.ticks_diff(time.ticks_ms(), t0)
+    if d > LANGE_BLOKKADE_MS:
+        hart.herstart()
+        spo2.update(0, 0, False)
+        print("Communicatie blokkeerde %d ms, hartslag opnieuw gestart" % d)
+    elif d > BLOKKADE_MS:
+        hart.gat(d - BLOKKADE_MS)
+        print("Communicatie blokkeerde %d ms, tijd bijgewerkt" % d)
+    return d
+
 # --- Hoofdlus ---
 print("Start meten... (typ HELP voor de opdrachten van de servicemonteur)")
 now = time.ticks_ms()
@@ -222,6 +308,8 @@ last_slow = now
 last_hr_print = now
 last_live = now
 last_herstel = now
+last_send = now
+last_comm = now
 fs_t0 = now
 fs_n0 = 0
 fs_gemeten = 0
@@ -331,6 +419,36 @@ while True:
     if usb.live and time.ticks_diff(now, last_live) >= LIVE_INTERVAL_MS:
         last_live = now
         print(meet_tekst())
+
+    # 3c. Communicatie: meting versturen, verbinding onderhouden, buffer leegsturen
+    if COMM:
+        if time.ticks_diff(now, last_send) >= VERSTUUR_INTERVAL_MS:
+            last_send = now
+            t0 = time.ticks_ms()
+            try:
+                Communication.send_data(bouw_meting())
+            except Exception as e:
+                print("Versturen mislukt:", e)
+            na_blokkade(t0)
+            if DEBUG_OVERIG:
+                print(f">buffer:{buffer.count()}")
+                print(f">verbinding:{2 if cloud.is_connected() else (1 if ble.is_ready() else 0)}")
+
+        if time.ticks_diff(now, last_comm) >= COMM_ONDERHOUD_MS:
+            last_comm = now
+            t0 = time.ticks_ms()
+            try:
+                cloud.check()                        # RPC-berichten en keepalive
+                if not cloud.is_connected() and not hart.finger:
+                    # opnieuw verbinden duurt tot 15 s: alleen als er geen hartslag gemeten wordt
+                    if cloud.reconnect():
+                        comm_sync()
+                # BLE is snel; ThingsBoard kan blokkeren en wacht dus tot de vinger eraf is
+                if ble.is_ready() or (cloud.is_connected() and not hart.finger):
+                    comm_flush()
+            except Exception as e:
+                print("Communicatie onderhoud mislukt:", e)
+            na_blokkade(t0)
 
     # 4. Hartslag-diagnose
     if DEBUG_HARTSLAG and time.ticks_diff(now, last_hr_print) >= HR_PRINT_MS:
