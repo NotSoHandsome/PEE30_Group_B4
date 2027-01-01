@@ -7,7 +7,6 @@ mpremote connect auto cp lib/max30102/__init__.py :lib/max30102/__init__.py
 mpremote connect auto cp lib/ble.py :lib/ble.py
 mpremote connect auto cp lib/buffer.py :lib/buffer.py
 mpremote connect auto cp lib/Cloud.py :lib/Cloud.py
-mpremote connect auto cp lib/Wifi_secrets.py :lib/Wifi_secrets.py
 mpremote connect auto cp Main.py :main.py
 mpremote connect auto reset
 '''
