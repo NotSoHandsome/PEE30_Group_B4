@@ -1,4 +1,3 @@
-
 # cloud.py
 # ThingsBoard MQTT connection for ESP32 MicroPython
 
@@ -9,7 +8,7 @@ import machine
 import ubinascii
 
 from umqtt.simple import MQTTClient
-import secrets
+import Wifi_secrets as secrets
 
 
 # ThingsBoard topics
@@ -24,7 +23,11 @@ _wlan = network.WLAN(network.STA_IF)
 _rpc_handler = None
 
 _last_attempt = 0
-RECONNECT_INTERVAL = 10
+_last_ping = 0
+RECONNECT_INTERVAL = 30     # s rust tussen twee pogingen (gerekend vanaf het EINDE van een poging)
+WIFI_RECONNECT_TIMEOUT = 5  # s wachten op wifi bij een herverbindpoging (blokkeert de hoofdlus!)
+PUBLISH_TIMEOUT_S = 5       # voorkomt dat een qos=1 publish eeuwig op een ack wacht
+PING_INTERVAL_MS = 30000    # keepalive is 60 s; umqtt.simple pingt niet zelf
 
 
 # ---------------- WIFI ----------------
@@ -108,6 +111,7 @@ def _on_message(topic, msg):
     ).encode()
 
     try:
+        _client.sock.settimeout(PUBLISH_TIMEOUT_S)
         _client.publish(
             response_topic,
             json.dumps(reply),
@@ -119,13 +123,13 @@ def _on_message(topic, msg):
 
 # ---------------- MQTT ----------------
 
-def connect(rpc_handler=None):
+def connect(rpc_handler=None, wifi_timeout=15):
 
-    global _client, _rpc_handler
+    global _client, _rpc_handler, _last_ping
 
     _rpc_handler = rpc_handler
 
-    if not wifi_connect():
+    if not wifi_connect(wifi_timeout):
         return False
 
     client_id = (
@@ -147,6 +151,8 @@ def connect(rpc_handler=None):
         _client.set_callback(_on_message)
 
         _client.connect()
+
+        _last_ping = time.ticks_ms()
 
         _client.subscribe(TOPIC_RPC_REQUEST)
 
@@ -191,6 +197,10 @@ def _publish(topic, data):
 
         payload = json.dumps(data)
 
+        # check_msg() zet de socket terug op 'blocking zonder time-out',
+        # dus de time-out moet voor elke publish opnieuw gezet worden
+        _client.sock.settimeout(PUBLISH_TIMEOUT_S)
+
         _client.publish(
             topic,
             payload,
@@ -212,7 +222,7 @@ def _publish(topic, data):
 
 def check():
 
-    global _client
+    global _client, _last_ping
 
     if not is_connected():
         return False
@@ -220,6 +230,16 @@ def check():
     try:
 
         _client.check_msg()
+
+        # Stil op de lijn (bijvoorbeeld tussen twee metingen in een buffer-ronde):
+        # af en toe pingen, anders verbreekt de broker de verbinding na 60 s
+        now = time.ticks_ms()
+
+        if time.ticks_diff(now, _last_ping) >= PING_INTERVAL_MS:
+
+            _client.sock.settimeout(PUBLISH_TIMEOUT_S)
+            _client.ping()
+            _last_ping = now
 
         return True
 
@@ -246,11 +266,15 @@ def reconnect():
     if now - _last_attempt < RECONNECT_INTERVAL:
         return False
 
-    _last_attempt = now
-
     print("Attempting MQTT reconnection...")
 
-    return connect(_rpc_handler)
+    ok = connect(_rpc_handler, WIFI_RECONNECT_TIMEOUT)
+
+    # Pas NA de poging noteren: een mislukte poging blokkeert seconden,
+    # anders start de volgende poging meteen weer en staat de hoofdlus vast.
+    _last_attempt = time.time()
+
+    return ok
 
 
 # ---------------- DISCONNECT ----------------
