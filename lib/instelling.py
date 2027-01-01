@@ -1,140 +1,149 @@
-# instelling.py - kalibratiewaarden met controle, opslag in instellingen.json
+# instelling.py - alle instelbare waardes (D2), met controle en opslag in flash
 import json
 import os
 
-BESTAND = "instellingen.json"
-
-# naam: (standaard, min, max, omschrijving)
+# naam: (standaard, min, max, omschrijving); een int als standaard = geheel getal
 SCHEMA = {
-    # Wiel / snelheid
-    "WIELOMTREK_M":      (2.1,   0.5, 3.5,    "omtrek wiel [m]"),
-    "REED_MIN_MS":       (50,    5,   500,    "pulsen sneller dan dit = stuiteren [ms]"),
-    "REED_TIMEOUT_MS":   (4000,  500, 20000,  "geen puls binnen deze tijd = stilstand [ms]"),
-    # Cadans
-    "MAGNETEN_TRAPAS":   (1,     1,   12,     "aantal magneten op de trapas"),
-    "CADANS_MIN_MS":     (150,   5,   1000,   "pulsen sneller dan dit = stuiteren [ms]"),
-    "CADANS_TIMEOUT_MS": (3000,  500, 20000,  "geen puls binnen deze tijd = niet trappen [ms]"),
-    # Rem
-    "REM_HOLD_MS":       (30,    1,   500,    "rem moet zo lang stabiel zijn [ms]"),
+    # Kalibratie (bereiken volgens de data dictionary)
+    "wielomtrek":        (2.1,   0.5, 3.0,    "omtrek wiel [m]"),
+    "magneten":          (1,     1,   4,      "aantal magneten op de trapas"),
+    "temp_offset":       (0.0,  -5,   5,      "temperatuurcorrectie [graden C]"),
+    "vocht_offset":      (0.0,  -10,  10,     "vochtcorrectie [%RV]"),
+    "lichtschaal":       (1.0,   0.5, 2.0,    "factor op de lichtmeting"),
+    "druk_offset":       (0.0,  -50,  50,     "drukcorrectie [hPa]"),
+    # Wiel, cadans en rem
+    "reed_min_ms":       (50,    5,   500,    "pulsen sneller dan dit = stuiteren [ms]"),
+    "reed_timeout_ms":   (4000,  500, 20000,  "geen puls binnen deze tijd = stilstand [ms]"),
+    "cadans_min_ms":     (150,   5,   1000,   "pulsen sneller dan dit = stuiteren [ms]"),
+    "cadans_timeout_ms": (3000,  500, 20000,  "geen puls binnen deze tijd = niet trappen [ms]"),
+    "rem_hold_ms":       (30,    1,   500,    "rem moet zo lang stabiel zijn [ms]"),
     # Licht
-    "DONKER_ONDER":      (40,    0,   10000,  "lux: onder deze waarde wordt het donker"),
-    "DONKER_BOVEN":      (80,    0,   10000,  "lux: boven deze waarde is het weer licht"),
-    "LUX_DELER":         (1.2,   0.1, 10,     "BH1750 omrekenfactor (datasheet: 1.2)"),
-    # BME280 correcties (offset wordt OPGETELD bij de meting)
-    "TEMP_OFFSET_C":     (0.0,  -10,  10,     "temperatuurcorrectie [graden C]"),
-    "VOCHT_OFFSET_PCT":  (0.0,  -20,  20,     "vochtcorrectie [%RV]"),
-    "DRUK_OFFSET_HPA":   (0.0,  -50,  50,     "drukcorrectie [hPa]"),
-    # MAX30102
-    "IR_VINGER_DREMPEL": (50000, 1000, 262000, "IR-waarde waarboven een vinger gedetecteerd wordt"),
-    "SLAG_MIN_MS":       (400,   200, 1000,   "kortste geldige tijd tussen slagen [ms] (max bpm)"),
-    "SLAG_MAX_MS":       (1500,  800, 3000,   "langste geldige tijd tussen slagen [ms] (min bpm)"),
+    "donker_onder":      (40,    0,   10000,  "lux: hieronder is het donker"),
+    "donker_boven":      (80,    0,   10000,  "lux: hierboven is het weer licht"),
+    # Hartslag
+    "ir_drempel":        (50000, 1000, 262000, "IR-waarde waarboven een vinger erop ligt"),
+    "slag_min_ms":       (300,   200, 1000,   "kortste tijd tussen slagen [ms] (max bpm)"),
+    "slag_max_ms":       (1500,  800, 3000,   "langste tijd tussen slagen [ms] (min bpm)"),
 }
 
-# (kleinste, grootste): de eerste moet altijd kleiner zijn dan de tweede
+# de eerste moet altijd kleiner zijn dan de tweede
 PAREN = (
-    ("DONKER_ONDER", "DONKER_BOVEN"),
-    ("SLAG_MIN_MS", "SLAG_MAX_MS"),
+    ("donker_onder", "donker_boven"),
+    ("slag_min_ms", "slag_max_ms"),
 )
 
+OUD_BESTAND = "/kalibratie.json"    # wordt overgenomen zolang er nog geen nieuw bestand is
 
-def _naar_getal(naam, tekst):
-    """Controleert naam, type en bereik. Geeft (NAAM, waarde) of gooit ValueError."""
-    naam = str(naam).upper()
+
+def controleer(naam, tekst):
+    """Geeft (True, waarde) of (False, melding)."""
     if naam not in SCHEMA:
-        raise ValueError("onbekende instelling: " + naam)
-    standaard, lo, hi, _ = SCHEMA[naam]
+        return False, "onbekende waarde " + naam
+    std, lo, hi, _ = SCHEMA[naam]
     try:
-        waarde = float(tekst)
-    except (ValueError, TypeError):
-        raise ValueError("%s: '%s' is geen getal" % (naam, tekst))
-    # eerst het bereik (vangt ook nan en inf af), daarna het type
-    if not (lo <= waarde <= hi):
-        raise ValueError("%s moet tussen %s en %s liggen" % (naam, lo, hi))
-    if isinstance(standaard, int):
-        if waarde != int(waarde):
-            raise ValueError("%s moet een geheel getal zijn" % naam)
-        waarde = int(waarde)
-    return naam, waarde
-
-
-def _controleer_paren(w):
-    for klein, groot in PAREN:
-        if not (w[klein] < w[groot]):
-            raise ValueError(
-                "%s (%s) moet kleiner zijn dan %s (%s); pas eventueel eerst de andere aan"
-                % (klein, w[klein], groot, w[groot]))
+        x = float(str(tekst).replace(",", "."))
+    except ValueError:
+        return False, naam + " is geen getal"
+    if x != x:                                  # NaN
+        return False, naam + " is geen getal"
+    if x < lo or x > hi:
+        return False, "%s moet tussen %s en %s liggen" % (naam, lo, hi)
+    if isinstance(std, int):
+        if x != int(x):
+            return False, naam + " moet een geheel getal zijn"
+        x = int(x)
+    return True, x
 
 
 class Instellingen:
-    def __init__(self):
+    def __init__(self, pad="/instellingen.json", oud_pad=OUD_BESTAND):
+        self.pad = pad
+        self.oud_pad = oud_pad
         self.w = {k: v[0] for k, v in SCHEMA.items()}
-        self.laden()
 
-    def __getitem__(self, naam):
-        return self.w[naam]
+    def __getattr__(self, naam):                # zodat kal.wielomtrek werkt
+        if naam != "w" and naam in self.w:
+            return self.w[naam]
+        raise AttributeError(naam)
 
-    def zet(self, naam, tekst):
-        """Controleert en zet een waarde. Gooit ValueError bij een fout;
-        dan blijft de oude waarde ongewijzigd."""
-        naam, waarde = _naar_getal(naam, tekst)
-        nieuw = dict(self.w)
-        nieuw[naam] = waarde
-        _controleer_paren(nieuw)
-        self.w = nieuw
-        return waarde
+    def standaard(self):
+        self.w = {k: v[0] for k, v in SCHEMA.items()}
 
-    def herstel(self, naam):
-        naam = naam.upper()
-        if naam == "ALLES":
-            self.w = {k: v[0] for k, v in SCHEMA.items()}
-            return
-        if naam not in SCHEMA:
-            raise ValueError("onbekende instelling: " + naam)
-        nieuw = dict(self.w)
-        nieuw[naam] = SCHEMA[naam][0]
-        _controleer_paren(nieuw)
-        self.w = nieuw
-
-    def opslaan(self):
-        # eerst naar een tijdelijk bestand; laden() valt hier op terug
-        # als de stroom uitvalt tussen verwijderen en hernoemen
-        with open(BESTAND + ".tmp", "w") as f:
-            json.dump(self.w, f)
-        try:
-            os.remove(BESTAND)
-        except OSError:
-            pass
-        os.rename(BESTAND + ".tmp", BESTAND)
-
-    def laden(self):
+    def laad(self):
+        """Laadt D2. Geeft een tekst terug met wat er gebeurd is."""
+        self.standaard()
         data = None
-        for pad in (BESTAND, BESTAND + ".tmp"):
+        for pad in (self.pad, self.pad + ".tmp", self.oud_pad, self.oud_pad + ".tmp"):
             try:
                 with open(pad) as f:
                     data = json.load(f)
                 break
-            except (OSError, ValueError):
+            except OSError:
                 continue
-        if not isinstance(data, dict):
-            return  # geen of kapot bestand: standaardwaarden
-        nieuw = dict(self.w)
-        for k, v in data.items():
-            try:
-                naam, waarde = _naar_getal(k, v)
-                nieuw[naam] = waarde
             except ValueError:
-                pass  # ongeldige waarde in bestand wordt genegeerd
-        # onderling strijdige paren terug naar standaard
+                return "bestand beschadigd, standaardwaardes"
+        if data is None:
+            return "geen bestand, standaardwaardes"
+        if not isinstance(data, dict):
+            return "bestand beschadigd, standaardwaardes"
+        fouten = 0
+        for naam in SCHEMA:
+            if naam in data:
+                ok, w = controleer(naam, data[naam])
+                if ok:
+                    self.w[naam] = w
+                else:
+                    fouten += 1
         for klein, groot in PAREN:
-            if not (nieuw[klein] < nieuw[groot]):
-                nieuw[klein] = SCHEMA[klein][0]
-                nieuw[groot] = SCHEMA[groot][0]
+            if not self.w[klein] < self.w[groot]:
+                self.w[klein] = SCHEMA[klein][0]
+                self.w[groot] = SCHEMA[groot][0]
+                fouten += 1
+        if fouten:
+            return "geladen, %d ongeldige waarde(s) vervangen door de standaard" % fouten
+        return "geladen"
+
+    def bewaar(self):
+        # eerst naar een tijdelijk bestand; laad() valt hierop terug bij stroomuitval
+        tmp = self.pad + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.w, f)
+        try:
+            os.remove(self.pad)
+        except OSError:
+            pass
+        os.rename(tmp, self.pad)
+
+    def zet_meerdere(self, paren):
+        """paren = lijst van (naam, tekst). Alles of niets. Geeft (True, "") of (False, melding)."""
+        nieuw = dict(self.w)
+        for naam, tekst in paren:
+            ok, w = controleer(naam, tekst)
+            if not ok:
+                return False, w
+            nieuw[naam] = w
+        if not paren:
+            return False, "geen waardes opgegeven"
+        # paren pas na alle wijzigingen controleren, zodat je beide tegelijk kunt verschuiven
+        for klein, groot in PAREN:
+            if not nieuw[klein] < nieuw[groot]:
+                return False, "%s moet kleiner zijn dan %s" % (klein, groot)
+        oud = self.w
         self.w = nieuw
+        try:
+            self.bewaar()
+        except OSError:
+            self.w = oud
+            return False, "opslaan mislukt"
+        return True, ""
+
+    def als_tekst(self):
+        delen = []
+        for naam, (std, _, _, _) in SCHEMA.items():
+            fmt = "%s=%d" if isinstance(std, int) else "%s=%.3f"
+            delen.append(fmt % (naam, self.w[naam]))
+        return " ".join(delen)
 
     def lijst(self):
-        regels = []
-        for k, (std, lo, hi, oms) in SCHEMA.items():
-            mark = "" if self.w[k] == std else "  *"
-            regels.append("%-18s = %-8s (std %s, %s..%s) %s%s"
-                          % (k, self.w[k], std, lo, hi, oms, mark))
-        return "\n".join(regels) + "\n(* = afwijkend van standaard)"
+        return ["%s=%s (std %s, %s..%s) %s" % (n, self.w[n], s, lo, hi, oms)
+                for n, (s, lo, hi, oms) in SCHEMA.items()]

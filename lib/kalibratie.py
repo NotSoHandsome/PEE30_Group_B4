@@ -1,9 +1,10 @@
 # kalibratie.py
-# Kalibratiewaardes (D2) en de opdrachten van de servicemonteur via USB (proces 1.5).
+# De opdrachten van de servicemonteur via USB (proces 1.5). Opslag: instelling.py (D2).
 #
 # Opdrachten (elke opdracht is een tekstregel, afgesloten met Enter):
 #   HELP                      lijst met opdrachten
-#   GET                       toon de huidige kalibratiewaardes
+#   GET                       toon de huidige waardes op een regel
+#   LIJST                     toon elke waarde met bereik en uitleg
 #   SET naam=waarde ...       nieuwe waardes instellen (alles of niets), antwoord OK of FOUT
 #   RESET                     alle waardes terug naar de standaardwaardes
 #   MEET                      eenmalig de ruwe en gekalibreerde sensorwaardes
@@ -13,144 +14,18 @@
 # de Teleplot-regels (die beginnen met >).
 
 import sys
-import json
-import os
-
-# naam, standaard, minimum, maximum, geheel getal
-PARAMS = (
-    ("wielomtrek", 2.1, 0.5, 3.0, False),      # meter
-    ("magneten", 1, 1, 4, True),               # aantal magneten op de trapas
-    ("temp_offset", 0.0, -5.0, 5.0, False),    # graden Celsius
-    ("vocht_offset", 0.0, -10.0, 10.0, False), # % relatieve luchtvochtigheid
-    ("lichtschaal", 1.0, 0.5, 2.0, False),     # factor
-)
-
-
-class Kalibratie:
-    """De kalibratiewaardes, bewaard in een bestand in flash (D2)."""
-
-    def __init__(self, pad="/kalibratie.json"):
-        self.pad = pad
-        self.standaard()
-
-    def standaard(self):
-        for naam, std, _, _, _ in PARAMS:
-            setattr(self, naam, std)
-
-    def _param(self, naam):
-        for p in PARAMS:
-            if p[0] == naam:
-                return p
-        return None
-
-    def controleer(self, naam, tekst):
-        """Geeft (True, waarde) als de tekst een geldige waarde is, anders (False, melding)."""
-        p = self._param(naam)
-        if p is None:
-            return False, "onbekende waarde " + naam
-        _, std, lo, hi, geheel = p
-        try:
-            x = float(str(tekst).replace(",", "."))
-        except ValueError:
-            return False, naam + " is geen getal"
-        if x != x:                                  # NaN
-            return False, naam + " is geen getal"
-        if x < lo or x > hi:
-            return False, "%s moet tussen %s en %s liggen" % (naam, lo, hi)
-        if geheel:
-            if x != int(x):
-                return False, naam + " moet een geheel getal zijn"
-            x = int(x)
-        return True, x
-
-    def laad(self):
-        """Laadt D2. Geeft een tekst terug met wat er gebeurd is."""
-        data = None
-        gevonden = False
-        for pad in (self.pad, self.pad + ".tmp"):    # .tmp: stroom viel uit tijdens het opslaan
-            try:
-                with open(pad) as f:
-                    data = json.load(f)
-                gevonden = True
-                break
-            except OSError:
-                continue
-            except ValueError:
-                gevonden = True
-                data = None
-                break
-        if not gevonden:
-            self.standaard()
-            return "geen bestand, standaardwaardes"
-        if data is None:
-            self.standaard()
-            return "bestand beschadigd, standaardwaardes"
-        self.standaard()
-        fouten = 0
-        for naam, _, _, _, _ in PARAMS:
-            if naam in data:
-                ok, w = self.controleer(naam, data[naam])
-                if ok:
-                    setattr(self, naam, w)
-                else:
-                    fouten += 1
-        if fouten:
-            return "geladen, %d ongeldige waarde(s) vervangen door de standaard" % fouten
-        return "geladen"
-
-    def bewaar(self):
-        """Schrijft D2. Eerst naar een tijdelijk bestand, zodat een stroomstoring
-        het oude bestand niet kapot maakt."""
-        data = {}
-        for naam, _, _, _, _ in PARAMS:
-            data[naam] = getattr(self, naam)
-        tmp = self.pad + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(data, f)
-        try:
-            os.remove(self.pad)
-        except OSError:
-            pass
-        os.rename(tmp, self.pad)
-
-    def zet_meerdere(self, paren):
-        """paren = lijst van (naam, tekst). Alles of niets: is er iets ongeldig,
-        dan verandert er niets. Geeft (True, "") of (False, melding)."""
-        nieuw = []
-        for naam, tekst in paren:
-            ok, w = self.controleer(naam, tekst)
-            if not ok:
-                return False, w
-            nieuw.append((naam, w))
-        if not nieuw:
-            return False, "geen waardes opgegeven"
-        oud = [(naam, getattr(self, naam)) for naam, _ in nieuw]
-        for naam, w in nieuw:
-            setattr(self, naam, w)
-        try:
-            self.bewaar()
-        except OSError:
-            for naam, w in oud:                     # terugzetten als opslaan mislukt
-                setattr(self, naam, w)
-            return False, "opslaan mislukt"
-        return True, ""
-
-    def als_tekst(self):
-        delen = []
-        for naam, _, _, _, geheel in PARAMS:
-            w = getattr(self, naam)
-            delen.append("%s=%d" % (naam, w) if geheel else "%s=%.3f" % (naam, w))
-        return " ".join(delen)
+from instelling import SCHEMA
 
 
 class UsbOpdrachten:
     """Leest opdrachten van de servicemonteur via USB (seriele poort) en beantwoordt ze.
     Roep lees() aan in de hoofdlus en geef elke regel aan verwerk()."""
 
-    def __init__(self, kal, meet_tekst=None, uitvoer=print):
+    def __init__(self, kal, meet_tekst=None, uitvoer=print, na_wijziging=None):
         self.kal = kal
         self.meet_tekst = meet_tekst        # functie die een RUW-regel teruggeeft
         self.uitvoer = uitvoer
+        self.na_wijziging = na_wijziging    # past nieuwe waardes toe op wat al draait
         self.live = False
         self._buf = ""
         self._poll = None
@@ -180,6 +55,12 @@ class UsbOpdrachten:
                 self._buf += c
         return regels
 
+    def _gewijzigd(self):
+        if self.na_wijziging:
+            self.na_wijziging()
+        self.uitvoer("OK")
+        self.uitvoer("KAL " + self.kal.als_tekst())
+
     def verwerk(self, regel):
         delen = regel.strip().split()
         if not delen:
@@ -187,11 +68,15 @@ class UsbOpdrachten:
         opdracht = delen[0].upper()
 
         if opdracht == "HELP":
-            self.uitvoer("OK opdrachten: HELP, GET, SET naam=waarde ..., RESET, MEET, LIVE 1|0")
-            self.uitvoer("OK namen: " + ", ".join([p[0] for p in PARAMS]))
+            self.uitvoer("OK opdrachten: HELP, GET, LIJST, SET naam=waarde ..., RESET, MEET, LIVE 1|0")
+            self.uitvoer("OK namen: " + ", ".join(SCHEMA))
 
         elif opdracht == "GET":
             self.uitvoer("KAL " + self.kal.als_tekst())
+
+        elif opdracht == "LIJST":
+            for r in self.kal.lijst():
+                self.uitvoer("KAL " + r)
 
         elif opdracht == "SET":
             paren = []
@@ -203,19 +88,20 @@ class UsbOpdrachten:
                 paren.append((naam.strip().lower(), tekst.strip()))
             ok, melding = self.kal.zet_meerdere(paren)
             if ok:
-                self.uitvoer("OK")
-                self.uitvoer("KAL " + self.kal.als_tekst())
+                self._gewijzigd()
             else:
                 self.uitvoer("FOUT " + melding)
 
         elif opdracht == "RESET":
+            oud = self.kal.w
             self.kal.standaard()
             try:
                 self.kal.bewaar()
-                self.uitvoer("OK")
-                self.uitvoer("KAL " + self.kal.als_tekst())
             except OSError:
+                self.kal.w = oud
                 self.uitvoer("FOUT opslaan mislukt")
+                return
+            self._gewijzigd()
 
         elif opdracht == "MEET":
             if self.meet_tekst:
