@@ -295,13 +295,18 @@ def fm(x, fmt):
     return "-" if x is None else (fmt % x)
 
 
-def meet_tekst():
-    """Eenmalige uitvoer voor de servicemonteur (opdracht MEET en LIVE)."""
-    return ("RUW temp_ruw=%s temp=%s vocht_ruw=%s vocht=%s lux_ruw=%s lux=%s "
-            "wielpuls_ms=%d trappuls_ms=%d snelheid=%.1f cadans=%.0f rem=%d") % (
-        fm(temp_ruw, "%.2f"), fm(temp, "%.2f"), fm(vocht_ruw, "%.1f"), fm(vocht, "%.1f"),
-        fm(lux_ruw, "%.0f"), fm(lux, "%.0f"),
-        wiel.periode, trap.periode, snelheid, cadans, remt)
+def waarden():
+    """Actuele waardes voor het servicemenu."""
+    return {
+        "temp": temp, "vocht": vocht, "druk": None if druk is None else druk / 100,
+        "lux": lux, "donker": donker, "rem": remt,
+        "snelheid": snelheid, "wiel_pulsen": wiel.teller, "wiel_ms": wiel.periode,
+        "cadans": cadans, "trap_pulsen": trap.teller, "trap_ms": trap.periode,
+        "vinger": hart.finger, "ir": ir, "bpm": hart.bpm, "spo2": spo2.spo2,
+        "bme_ok": bme is not None, "lux_ok": lux_klaar, "max_ok": sensor is not None,
+        "wifi": COMM and Cloud.wifi_connected(), "mqtt": COMM and Cloud.is_connected(),
+        "ble": COMM and BLE_AAN and ble.is_ready(), "buffer": buffer.count() if COMM else 0,
+    }
 
 
 def pas_toe():
@@ -314,7 +319,7 @@ def pas_toe():
     hart.min_ms, hart.max_ms = kal.slag_min_ms, kal.slag_max_ms
 
 
-usb = UsbOpdrachten(kal, meet_tekst, na_wijziging=pas_toe)
+usb = UsbOpdrachten(kal, waarden, wiel, na_wijziging=pas_toe)
 
 
 def bouw_meting():
@@ -351,14 +356,14 @@ def na_blokkade(t0):
     if d > LANGE_BLOKKADE_MS:
         hart.herstart()
         spo2.update(0, 0, False)
-        print("Communicatie blokkeerde %d ms, hartslag opnieuw gestart" % d)
+        if DEBUG_HARTSLAG: print("Communicatie blokkeerde %d ms, hartslag opnieuw gestart" % d)
     elif d > BLOKKADE_MS:
         hart.gat(d - BLOKKADE_MS)
-        print("Communicatie blokkeerde %d ms, tijd bijgewerkt" % d)
+        if DEBUG_HARTSLAG: print("Communicatie blokkeerde %d ms, tijd bijgewerkt" % d)
     return d
 
 # --- Hoofdlus ---
-print("Start meten... (typ HELP voor de opdrachten van de servicemonteur)")
+print("Start meten... (druk op Enter voor het servicemenu)")
 now = time.ticks_ms()
 last_slow = now
 last_hr_print = now
@@ -389,14 +394,14 @@ while True:
                 # bij een stabiele hartslag, en bij een korte uitval blijft de laatste waarde staan
                 spo2.update(red, ir, hart.klaar, hart.bpm > 0)
 
-                if DEBUG_IR_100HZ:
+                if DEBUG_IR_100HZ and not usb.service:
                     print(f">ir_100hz:{ir}")
                     print(f">ac_signaal:{hr.IR_AC_Signal_Current}")
                     if hart.beat:
                         print(">slag_detectie:1")
 
                 # elk gemeten interval loggen (ook de geweigerde) om te zien wat er misgaat
-                if DEBUG_HARTSLAG and hart.slag_nr != laatste_slag_nr:
+                if DEBUG_HARTSLAG and not usb.service and hart.slag_nr != laatste_slag_nr:
                     laatste_slag_nr = hart.slag_nr
                     print(f">slag_ms:{hart.last_ms}")
         except OSError:
@@ -453,7 +458,7 @@ while True:
         # Rem: 0 = ingedrukt (pull-up), dus omkeren naar 1 = remmen
         remt = 1 if rem.lees() == 0 else 0
 
-        if DEBUG_OVERIG:
+        if DEBUG_OVERIG and not usb.service:
             print(f">bpm:{hart.bpm}")
             print(f">spo2:{spo2.spo2}")
             print(f">vinger:{1 if hart.finger else 0}")
@@ -476,13 +481,11 @@ while True:
             print(f">fout_lux:{lux_fout}")
             print(f">fout_max:{max_fout}")
 
-    # 3b. LIVE-uitvoer voor de servicemonteur
-    if usb.live and time.ticks_diff(now, last_live) >= LIVE_INTERVAL_MS:
-        last_live = now
-        print(meet_tekst())
+    # 3b. Servicemenu: lopende test en time-out
+    usb.tik()
 
     # 3c. Communicatie: wifi > BLE > buffer (de volgorde staat in Communication.py)
-    if COMM and (CLOUD_AAN or BLE_AAN):
+    if COMM and (CLOUD_AAN or BLE_AAN) and not usb.service:
         wifi_ok = CLOUD_AAN and Cloud.is_connected()
         online = wifi_ok or (BLE_AAN and ble.is_ready())
 
@@ -527,7 +530,7 @@ while True:
             na_blokkade(t0)
 
     # 4. Hartslag-diagnose
-    if DEBUG_HARTSLAG and time.ticks_diff(now, last_hr_print) >= HR_PRINT_MS:
+    if DEBUG_HARTSLAG and not usb.service and time.ticks_diff(now, last_hr_print) >= HR_PRINT_MS:
         last_hr_print = now
         print(f">ir:{ir}")
         print(f">vinger:{1 if hart.finger else 0}")
