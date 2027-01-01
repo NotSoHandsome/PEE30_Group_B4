@@ -1,0 +1,3 @@
+# Geheime gegevens: alleen op de ESP32, nooit in git
+lib/Wifi_secrets.py
+Wifi_secrets.py
