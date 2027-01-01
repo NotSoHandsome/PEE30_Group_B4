@@ -1,6 +1,7 @@
 '''
 mpremote connect auto cp lib/filters.py :lib/filters.py
 mpremote connect auto cp lib/heart_rate.py :lib/heart_rate.py
+mpremote connect auto cp lib/instelling.py :lib/instelling.py
 mpremote connect auto cp lib/kalibratie.py :lib/kalibratie.py
 mpremote connect auto cp lib/Communication.py :lib/Communication.py
 mpremote connect auto cp lib/max30102/__init__.py :lib/max30102/__init__.py
@@ -27,7 +28,8 @@ import bme280_float as bme280
 from max30102 import MAX30102, MAX30105_PULSE_AMP_MEDIUM
 import heart_rate as hr
 from filters import Gemiddelde, Hysterese, Debounce, PulsMeter
-from kalibratie import Kalibratie, UsbOpdrachten
+from instelling import Instellingen
+from kalibratie import UsbOpdrachten
 
 # Communicatie: wifi/ThingsBoard, BLE en de offline buffer (lib/Communication.py).
 # Prioriteit: wifi > BLE > buffer. Let op: platte importnamen, zie Communication.py.
@@ -66,11 +68,7 @@ I2C_FREQ = 100000
 SAMPLE_RATE = 400           # samples per seconde van de sensor
 SAMPLE_AVG = 4              # gemiddelde over 4 samples
 FS = SAMPLE_RATE // SAMPLE_AVG   # 100 Hz: waar de beatdetectie voor bedoeld is
-FINGER_AAN = 50000          # ir boven deze waarde = vinger erop
-FINGER_UIT = 30000          # ir onder deze waarde = vinger eraf (hysterese)
 SETTLE_S = 3                # eerste seconden na het erop leggen negeren
-MIN_INTERVAL_MS = 300       # kortste tijd tussen twee slagen (200 bpm)
-MAX_INTERVAL_MS = 1500      # langste tijd tussen twee slagen (40 bpm)
 HR_MIN_SLAGEN = 4           # zoveel goede intervallen nodig voor een bpm
 HR_VENSTER = 16             # gemiddelde over de laatste 16 intervallen (ca. 10 s)
 HR_MAX_AFWIJKING = 0.30     # interval mag maximaal 30 % van de mediaan afwijken
@@ -78,22 +76,15 @@ HR_DEMPING = 0.3            # 1 = geen demping, lager = rustiger maar trager (0,
 
 # --- Instellingen filters ---
 # De kalibratiewaardes (wielomtrek, aantal magneten, offsets en lichtschaal) staan niet meer
-# hier maar in het bestand /kalibratie.json (D2). De servicemonteur past ze aan via USB,
-# zie lib/kalibratie.py. De standaardwaardes staan ook daar.
-REED_MIN_MS = 50            # pulsen sneller dan dit zijn stuiteren
-REED_TIMEOUT_MS = 4000      # geen puls binnen deze tijd = stilstand (ca. 1,9 km/u)
+# hier maar in het bestand /instellingen.json (D2). De servicemonteur past ze aan via USB,
+# zie lib/kalibratie.py. De standaardwaardes staan in lib/instelling.py.
 
 # Cadans (reedcontact op de trapas)
 CADANS_PIN = 18             # kies een vrije pin (op de PCB aanpassen)
-CADANS_MIN_MS = 150         # sneller dan dit is stuiteren (max 400 rpm)
-CADANS_TIMEOUT_MS = 3000    # geen puls binnen deze tijd = niet trappen
 
-DONKER_ONDER = 40           # lux: onder deze waarde wordt het donker
-DONKER_BOVEN = 80           # lux: boven deze waarde is het weer licht
-REM_HOLD_MS = 30            # rem moet zo lang stabiel zijn
 
 # --- Kalibratie (D2) en USB-opdrachten van de servicemonteur ---
-kal = Kalibratie()
+kal = Instellingen()
 print("Kalibratie:", kal.laad())
 print("KAL " + kal.als_tekst())
 
@@ -269,8 +260,8 @@ if sensor is None:
     print("FOUT MAX30102 niet gevonden, ga door zonder")
 
 spo2 = hr.Spo2(fs=FS)       # SpO2-schatting (rood en infrarood), zie heart_rate.py
-hart = hr.Hartslag(fs=FS, finger_aan=FINGER_AAN, finger_uit=FINGER_UIT, settle_s=SETTLE_S,
-                   min_interval_ms=MIN_INTERVAL_MS, max_interval_ms=MAX_INTERVAL_MS,
+hart = hr.Hartslag(fs=FS, finger_aan=kal.ir_drempel, finger_uit=kal.ir_drempel * 3 // 5, settle_s=SETTLE_S,
+                   min_interval_ms=kal.slag_min_ms, max_interval_ms=kal.slag_max_ms,
                    min_slagen=HR_MIN_SLAGEN, venster=HR_VENSTER, max_afwijking=HR_MAX_AFWIJKING,
                    demping=HR_DEMPING)
 
@@ -283,12 +274,12 @@ trapas = Pin(CADANS_PIN, Pin.IN, Pin.PULL_UP)
 temp_filter = Gemiddelde(8)                 # 8 x 250 ms = 2 s
 vocht_filter = Gemiddelde(8)
 lux_filter = Gemiddelde(4)                  # 1 s
-donker_filter = Hysterese(DONKER_ONDER, DONKER_BOVEN)
+donker_filter = Hysterese(kal.donker_onder, kal.donker_boven)
 snelheid_filter = Gemiddelde(4)
-wiel = PulsMeter(reed, REED_MIN_MS, REED_TIMEOUT_MS)
-trap = PulsMeter(trapas, CADANS_MIN_MS, CADANS_TIMEOUT_MS)
+wiel = PulsMeter(reed, kal.reed_min_ms, kal.reed_timeout_ms)
+trap = PulsMeter(trapas, kal.cadans_min_ms, kal.cadans_timeout_ms)
 cadans_filter = Gemiddelde(4)
-rem = Debounce(micro, REM_HOLD_MS)
+rem = Debounce(micro, kal.rem_hold_ms)
 
 # --- Waardes voor de uitvoer (None = ongeldig of nog niet gemeten) ---
 temp_ruw = vocht_ruw = lux_ruw = druk = None
@@ -313,7 +304,17 @@ def meet_tekst():
         wiel.periode, trap.periode, snelheid, cadans, remt)
 
 
-usb = UsbOpdrachten(kal, meet_tekst)
+def pas_toe():
+    """Nieuwe waardes van de monteur meteen toepassen op wat al draait."""
+    wiel.min_ms, wiel.timeout = kal.reed_min_ms, kal.reed_timeout_ms
+    trap.min_ms, trap.timeout = kal.cadans_min_ms, kal.cadans_timeout_ms
+    rem.hold = kal.rem_hold_ms
+    donker_filter.onder, donker_filter.boven = kal.donker_onder, kal.donker_boven
+    hart.finger_aan, hart.finger_uit = kal.ir_drempel, kal.ir_drempel * 3 // 5
+    hart.min_ms, hart.max_ms = kal.slag_min_ms, kal.slag_max_ms
+
+
+usb = UsbOpdrachten(kal, meet_tekst, na_wijziging=pas_toe)
 
 
 def bouw_meting():
@@ -427,6 +428,7 @@ while True:
         bme_data = lees_bme()
         if bme_data is not None:
             temp_ruw, druk, vocht_ruw = bme_data
+            druk += kal.druk_offset * 100      # hPa -> Pa
             # filter eerst, dan de kalibratie (offset) erbij
             temp = temp_filter.update(temp_ruw) + kal.temp_offset
             vocht = vocht_filter.update(vocht_ruw) + kal.vocht_offset
