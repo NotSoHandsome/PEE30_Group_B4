@@ -16,6 +16,11 @@ mpremote connect auto reset
 mpremote connect auto ls
 '''
 
+'''
+Eenmalig: MQTT-bibliotheek op de ESP32 zetten (de ESP32 moet dan op wifi zitten)
+mpremote connect auto mip install umqtt.simple
+'''
+
 from machine import Pin, I2C
 import time
 import bme280_float as bme280
@@ -24,12 +29,13 @@ import heart_rate as hr
 from filters import Gemiddelde, Hysterese, Debounce, PulsMeter
 from kalibratie import Kalibratie, UsbOpdrachten
 
-# Communicatie: BLE, WiFi/ThingsBoard en de offline buffer (lib/Communication.py)
+# Communicatie: wifi/ThingsBoard, BLE en de offline buffer (lib/Communication.py).
+# Prioriteit: wifi > BLE > buffer. Let op: platte importnamen, zie Communication.py.
 try:
+    import Cloud
+    import ble
+    import buffer
     import Communication
-    import cloud
-    import lib.ble as ble
-    import lib.buffer as buffer
     COMM = True
 except ImportError as e:
     print("Communicatie niet beschikbaar, alleen meten:", e)
@@ -39,9 +45,15 @@ except ImportError as e:
 SLOW_INTERVAL_MS = 250      # BME280, BH1750, snelheid, cadans en rem
 SENSOR_HERSTEL_MS = 5000    # na een I2C-fout zo vaak opnieuw proberen
 LIVE_INTERVAL_MS = 1000     # LIVE-uitvoer voor de servicemonteur
-VERSTUUR_INTERVAL_MS = 15000  # zo vaak een meting versturen (15 s: een rit van 2 uur past in de buffer van 500)
-COMM_ONDERHOUD_MS = 1000    # zo vaak de verbinding onderhouden en de buffer leegsturen
-FLUSH_PER_RONDE = 1         # zoveel gebufferde metingen per keer alsnog versturen
+CLOUD_AAN = True            # wifi/MQTT (ThingsBoard) gebruiken
+BLE_AAN = True              # BLE gebruiken (de telefoon-app stuurt het door naar MQTT)
+VERSTUUR_INTERVAL_MS = 2000   # zo vaak een meting versturen als er wifi of BLE is (ook met RPC setInterval)
+BUFFER_INTERVAL_MS = 15000  # zonder verbinding: zo vaak een meting in het buffer (15 s: een rit van 2 uur past in de 500)
+COMM_ONDERHOUD_MS = 1000    # zo vaak de verbinding onderhouden, commando's afhandelen en de buffer leegsturen
+FLUSH_PER_RONDE = 1         # zoveel gebufferde metingen per keer alsnog versturen via BLE
+FLUSH_PER_RONDE_WIFI = 5    # idem via wifi (alleen als er geen vinger op de hartslagsensor ligt)
+RIT_MIN_KMH = 0.5           # boven deze snelheid telt de tijd mee voor rideTime
+VERSTUUR_MAX_S = 30         # grootste interval dat de RPC setInterval toestaat
 BLOKKADE_MS = 320           # blokkeert een actie langer, dan zijn er hartslag-samples verloren (FIFO = 32 samples)
 LANGE_BLOKKADE_MS = 2000    # langer dan dit: de hartslag helemaal opnieuw beginnen
 HR_PRINT_MS = 100           # hartslag-diagnose in Teleplot
@@ -87,34 +99,72 @@ print("KAL " + kal.als_tekst())
 
 
 
-def comm_sync():
-    f = getattr(Communication, "sync_tijd", None)     # bestaat pas in de nieuwe Communication.py
-    if f:
-        f()
+def rpc_handler(method, params):
+    """Opdrachten van ThingsBoard (RPC) en van de telefoon (BLE). Draait in de hoofdlus
+    (vanuit Cloud.check() en ble.check()). Geeft een dict terug als antwoord."""
+    global verstuur_interval_ms
+    if method == "getStatus":
+        return {
+            "ok": True,
+            "kanaal": Communication.active_channel(),
+            "wifi": Cloud.wifi_connected(),
+            "mqtt": Cloud.is_connected(),
+            "ble": ble.is_ready(),
+            "buffer": buffer.count(),
+            "tijd_ok": Communication.tijd_gesynchroniseerd(),
+            "interval_s": verstuur_interval_ms // 1000,
+            "fs": round(fs_gemeten),
+            "uptime_s": time.ticks_ms() // 1000,
+            "sensoren": {"bme": bme is not None, "lux": lux_klaar, "max": sensor is not None},
+        }
+    if method == "setInterval":
+        try:
+            sec = int(params)
+        except (ValueError, TypeError):
+            return {"ok": False, "error": "geen geheel getal"}
+        if not (1 <= sec <= VERSTUUR_MAX_S):
+            return {"ok": False, "error": "interval moet 1..%d s zijn" % VERSTUUR_MAX_S}
+        verstuur_interval_ms = sec * 1000
+        return {"ok": True, "interval_s": sec}
+    return {"ok": False, "error": "onbekende methode: " + str(method)}
 
 
-def comm_flush():
-    f = getattr(Communication, "flush", None)         # bestaat pas in de nieuwe Communication.py
-    if f:
-        f(FLUSH_PER_RONDE)
+def na_verbinden():
+    """Eenmalig na elke (her)verbinding met ThingsBoard."""
+    if not Communication.tijd_gesynchroniseerd():
+        Communication.sync_tijd()
+    Cloud.send_attributes({
+        "wielomtrek_m": kal.wielomtrek,
+        "magneten_trapas": kal.magneten,
+        "sample_rate_hz": FS,
+    })
 
 
 def start_communicatie():
     """BLE aanzetten en verbinden met ThingsBoard. Dit kan tot 15 s duren, daarom
     gebeurt het voordat de sensoren starten."""
+    global BLE_AAN, CLOUD_AAN, was_wifi_ok
     if not COMM:
+        BLE_AAN = CLOUD_AAN = False
         return
-    try:
-        ble.init()
-    except Exception as e:
-        print("BLE starten mislukt:", e)
-    try:
-        if cloud.connect():
-            comm_sync()
-    except Exception as e:
-        print("Verbinden met ThingsBoard mislukt:", e)
+    if BLE_AAN:
+        try:
+            ble.init(rpc_handler)
+        except Exception as e:
+            print("BLE starten mislukt:", e)
+            BLE_AAN = False
+    if CLOUD_AAN:
+        try:
+            if Cloud.connect(rpc_handler):
+                na_verbinden()
+                was_wifi_ok = True
+        except Exception as e:
+            print("Verbinden met ThingsBoard mislukt:", e)
 
 
+verstuur_interval_ms = VERSTUUR_INTERVAL_MS
+fs_gemeten = 0                  # wordt in de hoofdlus bijgewerkt (voor getStatus)
+was_wifi_ok = False
 start_communicatie()
 
 # --- I2C ---
@@ -247,6 +297,7 @@ donker = False
 snelheid = 0.0
 cadans = 0.0
 remt = 0
+rit_ms = 0                  # tijd dat de fiets rijdt (snelheid boven RIT_MIN_KMH), voor rideTime
 
 
 def fm(x, fmt):
@@ -266,22 +317,26 @@ usb = UsbOpdrachten(kal, meet_tekst)
 
 
 def bouw_meting():
-    """De meting die naar ThingsBoard gaat. Korte namen, zodat het bericht binnen de
-    182 tekens blijft die BLE aankan. Ongeldige waardes worden weggelaten."""
+    """De meting die naar ThingsBoard gaat, met de keys van het dashboard:
+    speed, cadence, distance, rideTime, heartrate, temperature, humidity.
+    Extra keys: lux, donker, rem, vinger, spo2. Ongeldige waardes worden weggelaten.
+    Niet aanwezig: vo2max en windSpeed (daar is geen sensor of berekening voor)."""
     m = {}
     if temp is not None:
-        m["temp"] = round(temp, 1)
+        m["temperature"] = round(temp, 1)
     if vocht is not None:
-        m["vocht"] = round(vocht, 1)
+        m["humidity"] = round(vocht, 1)
     if lux is not None:
         m["lux"] = int(lux + 0.5)
         m["donker"] = 1 if donker else 0
-    m["snelheid"] = round(snelheid, 1)
-    m["cadans"] = int(cadans + 0.5)
+    m["speed"] = round(snelheid, 1)                                  # km/h
+    m["cadence"] = int(cadans + 0.5)                                 # rpm
+    m["distance"] = round(wiel.teller * kal.wielomtrek / 1000, 2)    # km sinds het opstarten
+    m["rideTime"] = round(rit_ms / 60000, 1)                         # minuten rijden sinds het opstarten
     m["rem"] = remt
     m["vinger"] = 1 if hart.finger else 0
     if hart.bpm:
-        m["bpm"] = hart.bpm
+        m["heartrate"] = hart.bpm                                    # bpm
     if spo2.spo2:
         m["spo2"] = spo2.spo2
     return m
@@ -312,7 +367,6 @@ last_send = now
 last_comm = now
 fs_t0 = now
 fs_n0 = 0
-fs_gemeten = 0
 ir = 0
 red = 0
 laatste_slag_nr = 0
@@ -367,6 +421,7 @@ while True:
 
     # 3. Overige sensoren, niet elke ronde
     if time.ticks_diff(now, last_slow) >= SLOW_INTERVAL_MS:
+        dt_slow = time.ticks_diff(now, last_slow)
         last_slow = now
 
         bme_data = lees_bme()
@@ -385,6 +440,10 @@ while True:
 
         # Snelheid uit de reed: omwentelingen per minuut -> km/u
         snelheid = snelheid_filter.update(wiel.per_minuut() * kal.wielomtrek * 0.06)
+
+        # Rijtijd: telt alleen als de fiets echt rijdt
+        if snelheid > RIT_MIN_KMH:
+            rit_ms += dt_slow
 
         # Cadans: pulsen per minuut gedeeld door het aantal magneten
         cadans = cadans_filter.update(trap.per_minuut() / kal.magneten)
@@ -420,9 +479,14 @@ while True:
         last_live = now
         print(meet_tekst())
 
-    # 3c. Communicatie: meting versturen, verbinding onderhouden, buffer leegsturen
-    if COMM:
-        if time.ticks_diff(now, last_send) >= VERSTUUR_INTERVAL_MS:
+    # 3c. Communicatie: wifi > BLE > buffer (de volgorde staat in Communication.py)
+    if COMM and (CLOUD_AAN or BLE_AAN):
+        wifi_ok = CLOUD_AAN and Cloud.is_connected()
+        online = wifi_ok or (BLE_AAN and ble.is_ready())
+
+        # Meting versturen. Zonder verbinding gaat het naar het buffer, dan liever minder vaak.
+        interval_ms = verstuur_interval_ms if online else BUFFER_INTERVAL_MS
+        if time.ticks_diff(now, last_send) >= interval_ms:
             last_send = now
             t0 = time.ticks_ms()
             try:
@@ -432,20 +496,30 @@ while True:
             na_blokkade(t0)
             if DEBUG_OVERIG:
                 print(f">buffer:{buffer.count()}")
-                print(f">verbinding:{2 if cloud.is_connected() else (1 if ble.is_ready() else 0)}")
+                print(f">verbinding:{2 if Cloud.is_connected() else (1 if BLE_AAN and ble.is_ready() else 0)}")
 
         if time.ticks_diff(now, last_comm) >= COMM_ONDERHOUD_MS:
             last_comm = now
             t0 = time.ticks_ms()
             try:
-                cloud.check()                        # RPC-berichten en keepalive
-                if not cloud.is_connected() and not hart.finger:
-                    # opnieuw verbinden duurt tot 15 s: alleen als er geen hartslag gemeten wordt
-                    if cloud.reconnect():
-                        comm_sync()
-                # BLE is snel; ThingsBoard kan blokkeren en wacht dus tot de vinger eraf is
-                if ble.is_ready() or (cloud.is_connected() and not hart.finger):
-                    comm_flush()
+                if CLOUD_AAN:
+                    Cloud.check()                    # RPC-berichten en keepalive (ping)
+                    if not Cloud.is_connected() and not hart.finger:
+                        # opnieuw verbinden duurt tot 5 s: alleen als er geen hartslag gemeten wordt
+                        Cloud.reconnect()
+                    wifi_nu = Cloud.is_connected()
+                    if wifi_nu and not was_wifi_ok:
+                        na_verbinden()               # NTP en attributen, ook blokkerend
+                    was_wifi_ok = wifi_nu
+                if BLE_AAN:
+                    ble.check()                      # commando's van de telefoon
+                # Oude metingen terugsturen. BLE is snel; ThingsBoard kan blokkeren en
+                # wacht dus tot de vinger eraf is.
+                if buffer.count() > 0:
+                    wifi_mag = CLOUD_AAN and not hart.finger
+                    Communication.flush(
+                        FLUSH_PER_RONDE_WIFI if (wifi_mag and Cloud.is_connected()) else FLUSH_PER_RONDE,
+                        wifi=wifi_mag)
             except Exception as e:
                 print("Communicatie onderhoud mislukt:", e)
             na_blokkade(t0)

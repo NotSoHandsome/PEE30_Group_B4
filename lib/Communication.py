@@ -1,11 +1,15 @@
 import time
-import lib.ble as ble
-import cloud
-import lib.buffer as buffer
+import ble
+import Cloud as cloud
+import buffer
 
-# Voor communicatie prioriteit: BLE > wifi > buffer. Als BLE of wifi beschikbaar is, wordt de
+# Voor communicatie prioriteit: wifi > BLE > buffer. Als wifi of BLE beschikbaar is, wordt de
 # data direct verzonden. Als dat niet lukt, wordt de data in een buffer opgeslagen voor later.
 # Met flush() wordt die buffer later alsnog verstuurd, met de juiste tijd van de meting.
+#
+# De imports zijn bewust platte namen (ble, Cloud, buffer), net als in Main.py: de bestanden
+# staan in :lib op het bord. 'import lib.ble' zou een tweede kopie van de module maken,
+# en 'import cloud' vindt Cloud.py niet (het bestandssysteem let op hoofdletters).
 
 # MicroPython op de ESP32 telt vanaf 1-1-2000, gewone Python vanaf 1-1-1970.
 _EPOCH_OFFSET = 946684800 if time.gmtime(0)[0] == 2000 else 0
@@ -36,22 +40,33 @@ def sync_tijd():
 
 def send_data(data):
 
-    # Priority 1: BLE
-    if ble.is_ready():
-
-        if ble.send_telemetry(data):
-            return True
-
-    # Priority 2: WiFi / MQTT
+    # Priority 1: WiFi / MQTT
     if cloud.is_connected():
 
         if cloud.send_telemetry(data):
+            return True
+
+    # Priority 2: BLE (via de telefoon)
+    if ble.is_ready():
+
+        if ble.send_telemetry(data):
             return True
 
     # Priority 3: Offline buffer
     buffer.add(data, nu_epoch_s())
 
     return False
+
+
+def active_channel():
+    """Het kanaal dat send_data() nu als eerste zou kiezen: "wifi", "ble" of "buffer"."""
+    if cloud.is_connected():
+        return "wifi"
+
+    if ble.is_ready():
+        return "ble"
+
+    return "buffer"
 
 
 def _tijdstempel_ms(record):
@@ -65,13 +80,14 @@ def _tijdstempel_ms(record):
     return None
 
 
-def flush(maximaal=1):
+def flush(maximaal=1, wifi=True):
     """Stuurt het oudste deel van de buffer alsnog door zodra er verbinding is.
-    Geeft het aantal verstuurde records terug. Hou maximaal klein (1 of 2):
-    elke verzending kan even blokkeren."""
+    Geeft het aantal verstuurde records terug. Hou maximaal klein: elke verzending
+    via wifi kan even blokkeren. Met wifi=False wordt alleen BLE gebruikt (bijvoorbeeld
+    zolang er een vinger op de hartslagsensor ligt)."""
     verstuurd = 0
     while verstuurd < maximaal:
-        if not (ble.is_ready() or cloud.is_connected()):
+        if not (ble.is_ready() or (wifi and cloud.is_connected())):
             break
         record = buffer.peek()
         if record is None:
@@ -79,10 +95,10 @@ def flush(maximaal=1):
         ts = _tijdstempel_ms(record)
         bericht = {"ts": ts, "values": record["data"]} if ts else record["data"]
         ok = False
-        if ble.is_ready():
-            ok = ble.send_telemetry(bericht)
-        if not ok and cloud.is_connected():
+        if wifi and cloud.is_connected():
             ok = cloud.send_telemetry(bericht)
+        if not ok and ble.is_ready():
+            ok = ble.send_telemetry(bericht)
         if not ok:
             break
         buffer.remove_first()

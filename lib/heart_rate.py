@@ -135,6 +135,13 @@ class Hartslag:
         self._afw_reeks = 0
         self._verd = []                   # uitslag van de laatste intervallen (0 = goed)
 
+    def gat(self, ms):
+        """Er zijn ms milliseconden aan samples verloren gegaan, bijvoorbeeld doordat het
+        versturen blokkeerde (Main.py: na_blokkade). De samplestand loopt door alsof die
+        samples er waren, zodat de slagintervallen (die uit het aantal samples volgen) kloppen."""
+        if ms > 0:
+            self.n += ms * self.fs // 1000
+
     def herstart(self):
         """Alles wissen, bijvoorbeeld na een I2C-fout. De vinger wordt opnieuw herkend."""
         self.finger = False
