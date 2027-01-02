@@ -21,13 +21,14 @@ Een uitkomst buiten het bereik wordt begrensd op de dichtstbijzijnde grens.
 - **3.1.6** Afstand: snelheid × tijd opgeteld (km); de code telt wielomwentelingen, zie [[Code]]
 
 ## Invoer
-De waardes uit 1.0 zijn al gekalibreerd; 3.0 begrenst ze op het bereik. Alleen hartslag komt binnen als optisch signaal en wordt in 3.1.3 omgerekend.
+De waardes uit 1.0 zijn al gekalibreerd; 3.0 begrenst alleen de luchtvochtigheid (0-100 %). Alleen hartslag komt binnen als optisch signaal en wordt in 3.1.3 omgerekend naar slagen/min en SpO2.
 
 ## Uitvoer
 | Gegeven | Eenheid | Bereik |
 |---|---|---|
 | Snelheid | km/h | 0-80 |
-| Hartslag | slagen/min | 30-220 |
+| Hartslag | slagen/min | 0 (geen meting) of 40-200 (standaard) |
+| SpO2 | % | 0 (geen meting) of 70-100 |
 | Cadans | omw/min | 0-200 |
 | VO2Max | ml/kg/min | 0 of 10-90 |
 | Luchtvochtigheid | % | 0-100 |

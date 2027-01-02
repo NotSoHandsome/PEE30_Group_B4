@@ -25,6 +25,26 @@ Fietscomputer met voeding (voedingskabel), lamp en display via kabel, monteur vi
 | Cloud | WiFi (reserve: BLE via telefoon) |
 | Lamp, display | uitgangen |
 
+## Control flow (voorstel van Claude, 2 januari 2027, op Miro gezet, nog niet met het team besproken)
+
+Op Miro: 6.0 Besturing in DFD 0 (niveau 1) en het frame "CSPEC 6.0 en waarheidstabel 2.2 (voorstel)" links daarvan.
+
+Control proces 6.0 Besturing (gestippeld). In: Service-opdracht (USB). Uit: Servicestand aan/uit naar 1.0, aan/uit naar 2.0.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Meten
+  Meten --> Kalibreren: Enter via USB / 1.5 aan, 2.0 uit
+  Kalibreren --> Meten: start of 5 min geen invoer / 1.5 uit, 2.0 aan
+```
+
+| 2.2: WiFi/ThingsBoard verbonden | BLE verbonden | Kanaal |
+|---|---|---|
+| ja | ja | WiFi |
+| ja | nee | WiFi |
+| nee | ja | BLE |
+| nee | nee | buffer D1 |
+
 ## DFD niveau 1
 ```mermaid
 graph LR

@@ -48,8 +48,8 @@ Openen met Enter, sluiten met `start`. Opdrachten: zie [[Servicemenu en testen]]
 De commando's staan bovenaan `Main.py`. Eenmalig nodig: `mpremote connect auto mip install umqtt.simple`.
 
 ## Aandachtspunten
-> [!danger] Oud wachtwoord en token staan in de geschiedenis
-> Wifi-wachtwoord: niet meer in `main`, wel nog op te halen via pull request #1. ThingsBoard-token: staat nog in een oude commit van `main`. Vervang beide.
+> [!danger] Oud token staat in de geschiedenis
+> Wifi-wachtwoord: veranderd (gemeld door Jamie op 2 januari 2027); het oude is nog wel op te halen via pull request #1. ThingsBoard-token: staat nog in een oude commit van `main`. Vervang het token.
 
 - De uploadcommando's missen `bme280_float.py` en `max30102/circular_buffer.py`
 - `distance` en `rideTime` beginnen opnieuw na een herstart

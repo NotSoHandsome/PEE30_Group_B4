@@ -44,7 +44,7 @@ Beantwoord: V1 (hard remmen = schakelaar aan; de afstand tussen rem en schakelaa
 - [x] DD 2.0: rijtijd en afstand toegevoegd, vervallen kalibratieregels en PSPEC 2.4 verwijderd (2 januari 2027)
 - [ ] Geen flow/PSPEC voor coachdata via BLE, historische gemiddelden (E11) en ontvangstbevestiging van de cloud
 - [x] Remnaam gelijk: "Rem waarde" (in) en "Rem data" (uit) in DD en PSPEC 3.0, niveau 1 en 4.0 (2 januari 2027)
-- [ ] Ontbrekende waarden: lichtdrempel (4.1), hartslaggrens (5.2), decimalen (5.1), VO2Max-formule (3.1.4)
+- [ ] Ontbrekende waarden: hartslaggrens (5.2), decimalen (5.1), VO2Max-formule (3.1.4)
 - [x] Op het bord nagekeken: DD 2.0, DD 3.0 en DD 4.0/5.0 zijn bijgewerkt (2 januari 2027)
 - [x] Eisentabel "Eisen" bijgewerkt: coach via BLE (E13, V5, N8), N1/N2 naar 3.1.6/3.1.5, E12 bevestigd, "remkracht" vervangen door rem (E3, N4, K1) (2 januari 2027)
 - [x] Oude tweede eisentabel van het bord verwijderd, kopie in [[Oude eisentabel (backup)]] (2 januari 2027)
@@ -63,20 +63,33 @@ Beantwoord: V1 (hard remmen = schakelaar aan; de afstand tussen rem en schakelaa
 - [ ] ACD: "lichtsterkte" staat nog in de mechanische lijn bij Omgeving; typfout "Harslag" nakijken (ACD en AID)
 
 ## Code naast diagrammen gelegd (2 januari 2027, commit d3a20c8)
-Diagram of tekst wijkt af van de code:
-- [ ] PSPEC 1.5: code heeft een servicemenu (Enter, opdrachten, test elke seconde, kal_start/kal_stop, ijk) en toont gefilterde en gekalibreerde waardes, niet elke seconde ruwe
-- [ ] DD 1.0 Kalibratiewaardes noemt 5 waardes, de code heeft er 16
-- [ ] PSPEC 1.2: hartslag wordt op 100 Hz uitgelezen, niet elke 250 ms
-- [ ] SpO2 zit in de code, in geen enkel diagram
-- [ ] PSPEC 3.0: code begrenst niet op het bereik (alleen vochtigheid)
+> [!note] Op 2 januari 2027 in PSPEC's en DD's verwerkt, behalve 3.1.6 (zie onder "Extra opgemerkt door Claude")
+
+Diagram of tekst week af van de code:
+- [x] PSPEC 1.5: servicemenu, gefilterde en gekalibreerde waardes
+- [x] DD 1.0 Kalibratiewaardes: alle 16
+- [x] PSPEC 1.2: hartslag op 100 Hz
+- [x] SpO2 in DD 3.0 en PSPEC 3.1.3
+- [ ] Pijl "SpO2 data" in deelschema 3.1 niet gevonden op Miro (2 januari 2027)
+- [x] PSPEC 3.0: alleen vochtigheid begrensd
 - [ ] PSPEC 3.1.6: code telt wielomwentelingen, niet snelheid x tijd
-- [ ] Hartslagbereik: DD zegt 30-220, code standaard 40-200
-- [ ] PSPEC 4.1: lichtdrempel kan ingevuld worden (code: donker onder 40, licht boven 80 lux)
-- [ ] Ontvangstbevestiging: via wifi door MQTT qos 1, via BLE niet
+- [x] Hartslagbereik: standaard 40-200
+- [x] PSPEC 4.1: drempels 40 en 80 lux
+- [x] Ontvangstbevestiging: wifi via MQTT qos 1, BLE niet
 
 Nog niet gebouwd: lampaansturing (4.0), display (5.0), VO2Max (3.1.4), dauwpunt (3.6), historische gemiddelden ontvangen (2.3)
 
 ## Extra opgemerkt door Claude (niet op het bord)
+- [x] Service-opdracht in de DCD gezet (Servicemonteur naar proces 0, door Jamie; nagekeken op Miro 2 januari 2027)
+- [x] Control flows toegevoegd op Miro: Servicestand aan/uit naar 1.5 en Communicatie aan/uit naar 2.3 (2 januari 2027)
+- [x] Stores op Miro: D4 Ritgegevens (3.1.5, 3.1.6) en D5 Historische gemiddelden (DFD 0, 2.0 en 5.0) (2 januari 2027)
+- [x] D4 en D5 in de PSPEC's en DD's op Miro gezet (2 januari 2027)
+- [x] DFD 2.0: uitgaande pijlen gelijk aan DFD 0 (screenshot nagekeken, twee dubbele pijlen van Claude verwijderd, 2 januari 2027)
+- [x] Control flows Service-opdracht, Servicestand aan/uit en Communicatie aan/uit in DD's en PSPEC 1.5 en 2.3 op Miro (2 januari 2027)
+- [x] PSPEC's en DD's gelijkgetrokken met de code: PSPEC 1.2, 1.5, 3.x (begrenzen, SpO2), 4.1 (drempels 40/80), ontvangstbevestiging, DD kalibratiewaardes (16), hartslagbereik, SpO2 (2 januari 2027; team nog inlichten)
+- [ ] PSPEC 3.1.6 wijkt nog af: code telt wielomwentelingen, diagram gebruikt snelheid x tijd. Kiezen: code of diagram aanpassen (met Simon)
+- [ ] Waarheidstabel 2.2 op Miro: alleen de kop staat er. De tabel van Claude is op verzoek van Jamie weer verwijderd (2 januari 2027)
+- [ ] Miro-frame "CSPEC 6.0 en waarheidstabel 2.2" heet nog "(voorstel)": met het team controleren
 - **DCD:** de lijn tussen Telefoon en Cloud verbindt twee terminators; controleren of de docent dat goed vindt.
 > [!warning] Controleren met het team
 > - **Bandendruk:** vervallen (2 januari 2027). De opdracht (zie [[Cursus PEE3]]) noemt wel een waarschuwing bij lage bandendruk.

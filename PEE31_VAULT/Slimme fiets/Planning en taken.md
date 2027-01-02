@@ -19,11 +19,11 @@ tags:
 ## Bezig
 - [ ] Plan van eisen
 - [ ] Control flow (verbetering van de DFD)
+- [ ] Kalibratie via USB (Jamie)
 
 ## Nog niet begonnen
 - [ ] Cloudserver en Bluetooth (Thije)
 - [ ] Sensor mounts (Jamie)
-- [ ] Kalibratie via USB (Jamie)
 - [ ] Bruikbare waardes in variabelen (Simon)
 - [ ] Detailontwerp uitlezen sensoren (Jamie)
 - [ ] Detailontwerp communiceren met cloud (Thije)

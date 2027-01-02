@@ -40,7 +40,7 @@ Stand van 1 januari 2027, uit de eerdere chat met Claude.
 - [ ] Sensor mounts
 - [ ] Unit-documentatie afmaken (op 1 januari gezegd: nog niet aan beginnen)
 - [x] DFD 0, DCD en DFD 2.0 aangepast aan kalibratie via USB (nagekeken 2 januari 2027; namen nog gelijktrekken, zie [[Openstaande punten]])
-- [ ] Control flows: control proces in DFD 0 met CSPEC (STD), en 2.2 als waarheidstabel
+- [ ] Control flows: in DD's en PSPEC 1.5 en 2.3 gedaan, CSPEC 6.0 (STD) staat op Miro (frame heet nog "(voorstel)"); waarheidstabel 2.2 ontbreekt nog
 
 ## Unit-documentatie
 In de eerdere chat zijn `Unit_documentatie_Jamie.docx` (projectdocument-template, ingevuld) en `Unit_documentatie_Jamie.xlsx` (checklist) gemaakt. Ze staan niet in deze Vault.

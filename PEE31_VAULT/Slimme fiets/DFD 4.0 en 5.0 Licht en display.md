@@ -7,7 +7,7 @@ tags:
 
 # 4.0 Aansturen lichten
 
-- **4.1 Koplampstatus:** AAN onder een lichtdrempel, anders UIT.
+- **4.1 Koplampstatus:** AAN onder 40 lux, UIT boven 80 lux, daartussen gelijk (instelbaar via het servicemenu).
 - **4.2 Achterlicht/remlicht:** knipperen als Rem = 1 (schakelaar aan = hard remmen); anders AAN/UIT op basis van licht.
 - **4.3 Lampaansturing:** statussen omzetten naar stuursignalen (spanning, PWM).
 
