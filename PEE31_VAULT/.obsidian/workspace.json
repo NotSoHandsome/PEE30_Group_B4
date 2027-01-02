@@ -1,0 +1,209 @@
+{
+  "main": {
+    "id": "22a7c846fe10da80",
+    "type": "split",
+    "children": [
+      {
+        "id": "143d0fc671a862e4",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "b31b522645181563",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Graph view"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "d997878a293c304d",
+    "type": "split",
+    "children": [
+      {
+        "id": "2e0f367484448d79",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "8c26f72e480123be",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "byModifiedTime",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Files"
+            }
+          },
+          {
+            "id": "32583d6e94c50cd1",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "byRelevance"
+              },
+              "icon": "lucide-search",
+              "title": "Search"
+            }
+          },
+          {
+            "id": "4cd6930728257f5d",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "Bookmarks"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "ca9ccc116f26ddf5",
+    "type": "split",
+    "children": [
+      {
+        "id": "7411a30072dd36b9",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "e10ba3b3b376a71e",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "Welcome.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Backlinks"
+            }
+          },
+          {
+            "id": "71f23f1bd7576614",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "Welcome.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Outgoing links"
+            }
+          },
+          {
+            "id": "6c5f9162bc91505a",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Tags"
+            }
+          },
+          {
+            "id": "9ca8e888fdb5f1ea",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "All properties"
+            }
+          },
+          {
+            "id": "79361b4a74578504",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "Welcome.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Outline"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Open quick switcher": false,
+      "graph:Open graph view": false,
+      "canvas:Create new canvas": false,
+      "daily-notes:Open today's daily note": false,
+      "templates:Insert template": false,
+      "command-palette:Open command palette": false,
+      "bases:Create new base": false
+    }
+  },
+  "active": "b31b522645181563",
+  "lastOpenFiles": [
+    "Slimme fiets/Openstaande punten.md",
+    "Slimme fiets/Servicemenu en testen.md",
+    "Slimme fiets/DFD 3.0 Verwerken van data.md",
+    "Slimme fiets/Beslissingen en voortgang.md",
+    "Slimme fiets/PCB.md",
+    "Slimme fiets/Team en taakverdeling.md",
+    "Slimme fiets/Cursus PEE3.md",
+    "create a link.md",
+    "Welcome.md",
+    "Slimme fiets/Code.md",
+    "Slimme fiets/Planning en taken.md",
+    "Slimme fiets/Componenten en bestellijst.md",
+    "Slimme fiets/DFD 4.0 en 5.0 Licht en display.md",
+    "Slimme fiets/DFD 2.0 Communiceren met cloud.md",
+    "Slimme fiets/DFD 1.0 Uitlezen sensoren.md",
+    "Slimme fiets/Architectuur.md",
+    "Slimme fiets/Klant en eisen.md",
+    "Slimme fiets/Slimme fiets.md",
+    "Slimme fiets"
+  ]
+}
