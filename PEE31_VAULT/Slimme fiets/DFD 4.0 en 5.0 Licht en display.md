@@ -14,7 +14,7 @@ tags:
 # 5.0 Communiceren met display
 
 - **5.1 Formatteren:** afronden en eenheden toevoegen.
-- **5.2 Waarschuwingen:** hoge hartslag. Bandendruk is vervallen en uit de PSPEC gehaald (2 januari 2027).
+- **5.2 Waarschuwingen:** hoge hartslag, en snelheid hoger of lager dan de historische gemiddelden uit D5. Bandendruk is vervallen en uit de PSPEC gehaald (2 januari 2027).
 - **5.3 Schermweergave:** waarschuwingen krijgen voorrang en worden groot getoond; overige ritdata op vaste plekken.
 
 # Data dictionary
