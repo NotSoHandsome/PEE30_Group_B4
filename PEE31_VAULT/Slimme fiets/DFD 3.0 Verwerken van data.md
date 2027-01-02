@@ -18,7 +18,7 @@ Een uitkomst buiten het bereik wordt begrensd op de dichtstbijzijnde grens.
 - **3.6** Weerdata: dauwpunt uit temperatuur en vochtigheid; -40 als de vochtigheid 0 is
 
 - **3.1.5** Rijtijd: telt zolang de snelheid boven 0,5 km/h is (min)
-- **3.1.6** Afstand: snelheid × tijd opgeteld (km); de code telt wielomwentelingen, zie [[Code]]
+- **3.1.6** Afstand: geeft de afstand sinds het opstarten door, die 1.1 uit de wielpulsen berekent (km)
 
 ## Invoer
 De waardes uit 1.0 zijn al gekalibreerd; 3.0 begrenst alleen de luchtvochtigheid (0-100 %). Alleen hartslag komt binnen als optisch signaal en wordt in 3.1.3 omgerekend naar slagen/min en SpO2.

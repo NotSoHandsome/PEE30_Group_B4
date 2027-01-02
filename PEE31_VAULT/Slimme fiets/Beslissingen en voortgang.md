@@ -10,6 +10,7 @@ tags:
 Stand van 1 januari 2027, uit de eerdere chat met Claude.
 
 ## Beslissingen
+- **In de servicestand niets opslaan of versturen** (2 januari 2027): diagrammen volgen de code, dus 2.1 en 2.3 staan dan stil.
 - **Data naar de cloud van de coach op twee manieren:** via WiFi, of zonder WiFi via BLE naar de telefoon van de fietser en dan naar de cloud (2 januari 2027). De terminator "Coach" is vervangen door "Telefoon". Vervangt "coach direct via BLE".
 - **Geen bandendruk:** sensor en waarschuwing vervallen (2 januari 2027).
 - **Rem blijft digitaal.** De drempel voor "hard remmen" (E10) is de afstand tussen de rem en de schakelaar: schakelaar aan = hard remmen (2 januari 2027).
@@ -39,8 +40,8 @@ Stand van 1 januari 2027, uit de eerdere chat met Claude.
 - [ ] SpO2 en hartslag vergelijken en noteren voor het verslag
 - [ ] Sensor mounts
 - [ ] Unit-documentatie afmaken (op 1 januari gezegd: nog niet aan beginnen)
-- [x] DFD 0, DCD en DFD 2.0 aangepast aan kalibratie via USB (nagekeken 2 januari 2027; namen nog gelijktrekken, zie [[Openstaande punten]])
-- [ ] Control flows: in DD's en PSPEC 1.5 en 2.3 gedaan, CSPEC 6.0 (STD) staat op Miro (frame heet nog "(voorstel)"); waarheidstabel 2.2 ontbreekt nog
+- [x] DFD 0, DCD en DFD 2.0 aangepast aan kalibratie via USB (nagekeken 2 januari 2027)
+- [x] Control flows: DD's, PSPEC 1.5, 2.1 en 2.3, CSPEC 6.0 (STD, definitief) en waarheidstabel 2.2 staan op Miro (2 januari 2027)
 
 ## Unit-documentatie
 In de eerdere chat zijn `Unit_documentatie_Jamie.docx` (projectdocument-template, ingevuld) en `Unit_documentatie_Jamie.xlsx` (checklist) gemaakt. Ze staan niet in deze Vault.

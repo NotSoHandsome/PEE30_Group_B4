@@ -42,7 +42,7 @@ Beantwoord: V1 (hard remmen = schakelaar aan; de afstand tussen rem en schakelaa
 ## Controle DD's en PSPEC's op Miro (2 januari 2027)
 - [x] DD 4.0/5.0 aangevuld op het bord (2 januari 2027)
 - [x] DD 2.0: rijtijd en afstand toegevoegd, vervallen kalibratieregels en PSPEC 2.4 verwijderd (2 januari 2027)
-- [ ] Geen flow/PSPEC voor coachdata via BLE, historische gemiddelden (E11) en ontvangstbevestiging van de cloud
+- [x] Coachdata via BLE en historische gemiddelden (E11, D5) staan in DD en PSPEC; ontvangstbevestiging alleen als tekst bij de PSPEC's 2.0, geen aparte flow (nagekeken 2 januari 2027)
 - [x] Remnaam gelijk: "Rem waarde" (in) en "Rem data" (uit) in DD en PSPEC 3.0, niveau 1 en 4.0 (2 januari 2027)
 - [ ] Ontbrekende waarden: hartslaggrens (5.2), decimalen (5.1), VO2Max-formule (3.1.4)
 - [x] Op het bord nagekeken: DD 2.0, DD 3.0 en DD 4.0/5.0 zijn bijgewerkt (2 januari 2027)
@@ -53,26 +53,28 @@ Beantwoord: V1 (hard remmen = schakelaar aan; de afstand tussen rem en schakelaa
 - [x] DFD 0 en 2.0 aangepast: pijlpunten bij meetdata, BLE-pijl, gestippeld Verbindingssignaal, kalibratiepijl (nagekeken 2 januari 2027)
 - [x] DFD 0, 3.0, 4.0 en 5.0: namen Lamp en Rem, historische gemiddelden naar 5.2, tekst kalibratiepijl (nagekeken 2 januari 2027)
 
-## Controle na verbeteringen op Miro (2 januari 2027, nog te doen)
-- [ ] Namen kalibratie gelijktrekken naar "Kalibratiewaardes / Kalibratie-uitvoer": DCD en ACD gedaan (2 januari 2027); DFD 0 en AID nog nakijken (niet uit te lezen)
+## Controle na verbeteringen op Miro (2 januari 2027)
+- [x] Namen kalibratie gelijk ("Kalibratiewaardes / Kalibratie-uitvoer") in DCD, ACD, AID en DFD 0 (screenshots nagekeken 2 januari 2027)
 - [ ] Temperatuur, luchtvochtigheid en weerdata gaan niet naar 5.0 (Sensor data komt alleen uit 3.1), terwijl E4 tonen vraagt. Voor nu zo gelaten; Jamie vraagt Jort of hij dit op het scherm wil
 - [x] Deelschema 3.1: invoer "Scherm waarde", uitvoer "Sensor data" en "Data" (screenshot nagekeken 2 januari 2027)
 - [x] DD 2.0: Data, Meetpakket en Gebufferde meetdata toegevoegd op Miro (2 januari 2027)
 - [x] DD 3.0: Scherm waarde, Sensor data en Data toegevoegd op Miro (2 januari 2027)
 - [x] DD 4.0/5.0: alleen Historische gemiddelden stond erin; 9 regels toegevoegd op Miro (2 januari 2027)
-- [ ] ACD: "lichtsterkte" staat nog in de mechanische lijn bij Omgeving; typfout "Harslag" nakijken (ACD en AID)
+- [x] ACD: eigen elektromagnetische lijn voor licht staat erin (screenshot nagekeken 2 januari 2027)
+- [x] AID: typfout "harslag data" opgelost (gemeld door Jamie, 2 januari 2027)
+- [x] DFD 5.0, 5.2: dubbele pijl verwijderd, Historische gemiddelden komt alleen uit D5 (screenshot nagekeken 2 januari 2027)
 
 ## Code naast diagrammen gelegd (2 januari 2027, commit d3a20c8)
-> [!note] Op 2 januari 2027 in PSPEC's en DD's verwerkt, behalve 3.1.6 (zie onder "Extra opgemerkt door Claude")
+> [!note] Op 2 januari 2027 in PSPEC's en DD's verwerkt
 
 Diagram of tekst week af van de code:
 - [x] PSPEC 1.5: servicemenu, gefilterde en gekalibreerde waardes
 - [x] DD 1.0 Kalibratiewaardes: alle 16
 - [x] PSPEC 1.2: hartslag op 100 Hz
 - [x] SpO2 in DD 3.0 en PSPEC 3.1.3
-- [ ] Pijl "SpO2 data" in deelschema 3.1 niet gevonden op Miro (2 januari 2027)
+- [x] Pijl "SpO2 data" staat in deelschema 3.1 (nagekeken 2 januari 2027)
 - [x] PSPEC 3.0: alleen vochtigheid begrensd
-- [ ] PSPEC 3.1.6: code telt wielomwentelingen, niet snelheid x tijd
+- [x] PSPEC 3.1.6 volgt nu de code: afstand uit wielpulsen via 1.1 (nagekeken 2 januari 2027)
 - [x] Hartslagbereik: standaard 40-200
 - [x] PSPEC 4.1: drempels 40 en 80 lux
 - [x] Ontvangstbevestiging: wifi via MQTT qos 1, BLE niet
@@ -87,9 +89,10 @@ Nog niet gebouwd: lampaansturing (4.0), display (5.0), VO2Max (3.1.4), dauwpunt 
 - [x] DFD 2.0: uitgaande pijlen gelijk aan DFD 0 (screenshot nagekeken, twee dubbele pijlen van Claude verwijderd, 2 januari 2027)
 - [x] Control flows Service-opdracht, Servicestand aan/uit en Communicatie aan/uit in DD's en PSPEC 1.5 en 2.3 op Miro (2 januari 2027)
 - [x] PSPEC's en DD's gelijkgetrokken met de code: PSPEC 1.2, 1.5, 3.x (begrenzen, SpO2), 4.1 (drempels 40/80), ontvangstbevestiging, DD kalibratiewaardes (16), hartslagbereik, SpO2 (2 januari 2027; team nog inlichten)
-- [ ] PSPEC 3.1.6 wijkt nog af: code telt wielomwentelingen, diagram gebruikt snelheid x tijd. Kiezen: code of diagram aanpassen (met Simon)
-- [ ] Waarheidstabel 2.2 op Miro: alleen de kop staat er. De tabel van Claude is op verzoek van Jamie weer verwijderd (2 januari 2027)
-- [ ] Miro-frame "CSPEC 6.0 en waarheidstabel 2.2" heet nog "(voorstel)": met het team controleren
+- [x] Niet bufferen in de servicestand, zoals de code: Communicatie aan/uit naar 2.1 en 2.3, PSPEC 2.1 en DD 2.0 aangepast; STD gebruikt dezelfde namen als DFD 0 (nagekeken op Miro 2 januari 2027; de ontbrekende stuurlijn naar 2.3 teruggezet)
+- [x] Screenshots nagekeken (2 januari 2027): pijlen bij 3.1.6 en 3.1.5, Service-opdracht naar 6.0 in DFD 0, één stuurlijn bij 2.1 en 2.3
+- [x] Waarheidstabel 2.2 staat op Miro (screenshot nagekeken 2 januari 2027)
+- [x] CSPEC 6.0 (STD) is definitief; "(voorstel)" van het Miro-frame gehaald (2 januari 2027)
 - **DCD:** de lijn tussen Telefoon en Cloud verbindt twee terminators; controleren of de docent dat goed vindt.
 > [!warning] Controleren met het team
 > - **Bandendruk:** vervallen (2 januari 2027). De opdracht (zie [[Cursus PEE3]]) noemt wel een waarschuwing bij lage bandendruk.
